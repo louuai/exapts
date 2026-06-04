@@ -1,6 +1,19 @@
 'use client';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+// Resolve API base URL with fallbacks so a misconfigured Vercel deploy
+// gives a useful error instead of a silent "Failed to fetch".
+const API_URL =
+  (typeof process !== 'undefined' && process.env && process.env.NEXT_PUBLIC_API_URL) ||
+  (typeof window !== 'undefined' && window.__OMEGA_API_URL__) ||
+  'http://localhost:4000';
+
+export const OMEGA_API_URL = API_URL;
+
+if (typeof window !== 'undefined' && !window.__omegaApiLogged) {
+  window.__omegaApiLogged = true;
+  // eslint-disable-next-line no-console
+  console.info('[omega] API base:', API_URL);
+}
 
 function getToken() {
   if (typeof window === 'undefined') return null;
@@ -29,12 +42,27 @@ async function request(path, { method = 'GET', body, auth = false, partnerAuth =
     const token = getPartnerToken();
     if (token) finalHeaders.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(`${API_URL}${path}`, {
-    method,
-    headers: finalHeaders,
-    body: body ? JSON.stringify(body) : undefined,
-    cache: 'no-store',
-  });
+  let res;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method,
+      headers: finalHeaders,
+      body: body ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+      credentials: 'omit',
+    });
+  } catch (networkErr) {
+    // This is the case that shows up as "Failed to fetch" — usually CORS,
+    // wrong NEXT_PUBLIC_API_URL, or the backend being offline.
+    const hint =
+      API_URL.includes('localhost') && typeof window !== 'undefined' && window.location.host && !window.location.host.includes('localhost')
+        ? ` (NEXT_PUBLIC_API_URL is set to ${API_URL} but you are on ${window.location.origin} — set NEXT_PUBLIC_API_URL in Vercel to your Render backend URL)`
+        : '';
+    const err = new Error(`Network error contacting API at ${API_URL}${path}${hint}`);
+    err.cause = networkErr;
+    err.network = true;
+    throw err;
+  }
   let data = null;
   try { data = await res.json(); } catch { /* empty */ }
   if (!res.ok) {
@@ -163,6 +191,8 @@ export const api = {
   partnerLeadChat: (id) => request(`/api/partners/leads/${id}/chat`, { partnerAuth: true }),
   partnerSendLeadChatMessage: (id, body) => request(`/api/partners/leads/${id}/chat`, { method: 'POST', body: { body }, partnerAuth: true }),
   partnerBilling: () => request('/api/partners/billing', { partnerAuth: true }),
+  partnerAnalytics: () => request('/api/partners/analytics', { partnerAuth: true }),
+  partnerContacts: () => request('/api/partners/contacts', { partnerAuth: true }),
 
   // Admin
   adminStats: () => request('/api/admin/stats', { auth: true }),
@@ -185,6 +215,22 @@ export const api = {
   trackServiceClick: (serviceId, source) => request('/api/matching/events/service-click', { method: 'POST', body: { serviceId, source }, auth: true }),
   adminIntelligence: () => request('/api/onboarding/admin/intelligence', { auth: true }),
   adminOverrideUserScore: (id, payload) => request(`/api/onboarding/admin/users/${id}/score`, { method: 'PATCH', body: payload, auth: true }),
+
+  // Community extras
+  events: (params = {}) => request(`/api/events${qs(params)}`),
+  createEvent: (payload) => request('/api/events', { method: 'POST', body: payload, auth: true }),
+  joinEvent: (id) => request(`/api/events/${id}/join`, { method: 'POST', auth: true }),
+  deleteEvent: (id) => request(`/api/events/${id}`, { method: 'DELETE', auth: true }),
+
+  bonsPlans: (params = {}) => request(`/api/bons-plans${qs(params)}`),
+  createBonPlan: (payload) => request('/api/bons-plans', { method: 'POST', body: payload, auth: true }),
+  likeBonPlan: (id) => request(`/api/bons-plans/${id}/like`, { method: 'POST', auth: true }),
+  deleteBonPlan: (id) => request(`/api/bons-plans/${id}`, { method: 'DELETE', auth: true }),
+
+  carRentals: (params = {}) => request(`/api/car-rentals${qs(params)}`),
+  carRental:  (id) => request(`/api/car-rentals/${id}`),
+  createCarRental: (payload) => request('/api/car-rentals', { method: 'POST', body: payload, auth: true }),
+  deleteCarRental: (id) => request(`/api/car-rentals/${id}`, { method: 'DELETE', auth: true }),
 };
 
 function qs(params) {

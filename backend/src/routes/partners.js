@@ -226,6 +226,109 @@ router.get('/billing', requirePartner, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// Analytics: 30-day leads timeline + category breakdown + conversion funnel.
+// Used by the partner dashboard charts panel.
+router.get('/analytics', requirePartner, async (req, res, next) => {
+  try {
+    const services = await prisma.service.findMany({
+      where: { partnerId: req.partner.id },
+      select: { id: true, name: true, category: true },
+    });
+    const serviceIds = services.map((s) => s.id);
+    const since = new Date();
+    since.setDate(since.getDate() - 29);
+    since.setHours(0, 0, 0, 0);
+    const leads = await prisma.lead.findMany({
+      where: { serviceId: { in: serviceIds }, createdAt: { gte: since } },
+      select: { id: true, createdAt: true, status: true, serviceId: true },
+    });
+    // 30-day timeline: count by day
+    const timeline = [];
+    for (let i = 0; i < 30; i += 1) {
+      const d = new Date(since);
+      d.setDate(since.getDate() + i);
+      const key = d.toISOString().slice(0, 10);
+      timeline.push({
+        date: key,
+        leads: leads.filter((l) => new Date(l.createdAt).toISOString().slice(0, 10) === key).length,
+      });
+    }
+    // Funnel
+    const funnel = {
+      new:       leads.filter((l) => l.status === 'new').length,
+      contacted: leads.filter((l) => l.status === 'contacted').length,
+      converted: leads.filter((l) => l.status === 'converted').length,
+      closed:    leads.filter((l) => l.status === 'closed').length,
+    };
+    // Conversion rate
+    const conversionRate = leads.length ? Math.round((funnel.converted / leads.length) * 100) : 0;
+    // Per-category
+    const byCategory = {};
+    leads.forEach((l) => {
+      const cat = services.find((s) => s.id === l.serviceId)?.category || 'Autre';
+      byCategory[cat] = (byCategory[cat] || 0) + 1;
+    });
+    res.json({
+      analytics: {
+        rangeDays: 30,
+        totalLeads: leads.length,
+        conversionRate,
+        funnel,
+        timeline,
+        byCategory: Object.entries(byCategory).map(([category, count]) => ({ category, count })),
+      },
+    });
+  } catch (e) { next(e); }
+});
+
+// Unique contacts derived from leads (deduped by email). Powers the "Contacts" tab.
+router.get('/contacts', requirePartner, async (req, res, next) => {
+  try {
+    const serviceIds = (await prisma.service.findMany({
+      where: { partnerId: req.partner.id },
+      select: { id: true },
+    })).map((s) => s.id);
+    const leads = await prisma.lead.findMany({
+      where: { serviceId: { in: serviceIds } },
+      orderBy: { createdAt: 'desc' },
+      include: { service: { select: { id: true, name: true, category: true } } },
+    });
+    const byEmail = new Map();
+    leads.forEach((lead) => {
+      const key = (lead.email || '').toLowerCase();
+      if (!key) return;
+      const existing = byEmail.get(key);
+      if (!existing) {
+        byEmail.set(key, {
+          email: lead.email,
+          name: lead.name,
+          phone: lead.phone,
+          firstSeen: lead.createdAt,
+          lastSeen: lead.createdAt,
+          leadCount: 1,
+          converted: lead.status === 'converted' ? 1 : 0,
+          services: lead.service ? [lead.service] : [],
+          lastStatus: lead.status,
+        });
+      } else {
+        existing.leadCount += 1;
+        if (lead.status === 'converted') existing.converted += 1;
+        if (new Date(lead.createdAt) > new Date(existing.lastSeen)) {
+          existing.lastSeen = lead.createdAt;
+          existing.lastStatus = lead.status;
+        }
+        if (lead.service && !existing.services.some((s) => s.id === lead.service.id)) {
+          existing.services.push(lead.service);
+        }
+      }
+    });
+    const contacts = Array.from(byEmail.values()).sort(
+      (a, b) => new Date(b.lastSeen) - new Date(a.lastSeen),
+    );
+    res.json({ contacts, total: contacts.length });
+  } catch (e) { next(e); }
+});
+
 router.patch('/leads/:id', requirePartner, async (req, res, next) => {
   try {
     const lead = await prisma.lead.findFirst({

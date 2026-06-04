@@ -20,6 +20,8 @@ const schema = z.object({
   // Data layer
   DATABASE_URL:   z.string().url(),
   REDIS_URL:      z.string().url().default('redis://redis:6379'),
+  // Set REDIS_DISABLED=true to skip Redis entirely (uses in-memory fallback).
+  REDIS_DISABLED: z.coerce.boolean().default(false),
 
   // CORS — comma-separated list of allowed origins
   CORS_ORIGIN:    z.string().default('http://localhost:3000'),

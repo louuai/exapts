@@ -28,22 +28,66 @@ import conversationsRoutes from './routes/conversations.js';
 import partnersRoutes      from './routes/partners.js';
 import onboardingRoutes    from './routes/onboarding.js';
 import matchingRoutes      from './routes/matching.js';
+import eventsRoutes        from './routes/events.js';
+import bonsPlansRoutes     from './routes/bons-plans.js';
+import carRentalsRoutes    from './routes/car-rentals.js';
 
 const app = express();
 const PORT = env.PORT || 4000;
 
 if (env.TRUST_PROXY) app.set('trust proxy', 1);
+
+// ----------------------------------------------------------------------
+// CORS — accept exact matches from env, plus any *.vercel.app preview, plus localhost in dev.
+// We never reject with an Error (which would surface as "Failed to fetch" in the browser);
+// instead we omit the CORS headers and the browser reports a clear CORS error.
+// ----------------------------------------------------------------------
+const allowedOrigins = env.CORS_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean);
+const ALLOW_ANY_ORIGIN = allowedOrigins.includes('*');
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true;                          // server-to-server / curl
+  if (ALLOW_ANY_ORIGIN) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  // Vercel preview deployments: <project>-<hash>-<team>.vercel.app
+  try {
+    const { hostname } = new URL(origin);
+    if (hostname.endsWith('.vercel.app')) return true;
+    if (env.NODE_ENV !== 'production' && (hostname === 'localhost' || hostname === '127.0.0.1')) return true;
+  } catch { /* fallthrough */ }
+  return false;
+}
+
+// **PRIORITY** — answer every OPTIONS preflight as the very first middleware,
+// BEFORE helmet/forceHttps/json/rateLimit/etc. This guarantees a 204 even if a
+// downstream service (Redis, DB) is unhealthy. This is what was making login
+// return 500 on Render: helmet/redis were crashing before CORS could reply.
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (isAllowedOrigin(origin) && origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', req.headers['access-control-request-headers'] || 'Content-Type, Authorization, X-Admin-Session');
+    res.setHeader('Access-Control-Max-Age', '86400');
+  }
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+});
+
 app.use(forceHttps);
 app.use(helmetConfig());
 
-const allowedOrigins = env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean);
 app.use(cors({
   origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-    return callback(new Error('CORS origin not allowed'));
+    if (isAllowedOrigin(origin)) return callback(null, true);
+    return callback(null, false);
   },
+  credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Session'],
+  exposedHeaders: ['Content-Length', 'X-Request-Id'],
   maxAge: 86400,
 }));
 
@@ -90,6 +134,9 @@ app.use('/api/conversations', conversationsRoutes);
 app.use('/api/partners',      partnersRoutes);
 app.use('/api/onboarding',    onboardingRoutes);
 app.use('/api/matching',      matchingRoutes);
+app.use('/api/events',        eventsRoutes);
+app.use('/api/bons-plans',    bonsPlansRoutes);
+app.use('/api/car-rentals',   carRentalsRoutes);
 
 /* 404 */
 app.use((req, res) => res.status(404).json({ error: 'Not Found', path: req.originalUrl }));

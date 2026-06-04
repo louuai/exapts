@@ -18,7 +18,6 @@ export default function DashboardPage() {
   const [properties, setProperties] = useState(null);
   const [services, setServices] = useState(null);
   const [matching, setMatching] = useState(null);
-  const [serviceChats, setServiceChats] = useState(null);
 
   useEffect(() => {
     api.guides().then((d) => setGuides(d.guides)).catch(() => setGuides(mockGuides));
@@ -27,7 +26,6 @@ export default function DashboardPage() {
       .catch(() => setProperties(mockProperties));
     api.services().then((d) => setServices(d.services || [])).catch(() => setServices([]));
     api.matchingMe().then((d) => setMatching(d)).catch(() => setMatching(null));
-    api.myLeadChats().then((d) => setServiceChats(d.chats || [])).catch(() => setServiceChats([]));
   }, []);
 
   const recommendedProperties = matching?.properties?.length ? matching.properties : properties;
@@ -71,32 +69,7 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      <section>
-        <SectionHeader
-          title="Messages services"
-          subtitle="Vos conversations de travail avec les prestataires."
-          href="/services"
-          linkLabel="Nouveau devis"
-        />
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {serviceChats === null && Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-32 rounded-2xl" />)}
-          {serviceChats?.length === 0 && (
-            <div className="rounded-2xl border border-ink-100 bg-white p-6 text-sm text-ink-500 shadow-soft lg:col-span-3">
-              Aucun message service. Demandez un devis pour ouvrir un espace de discussion avec un partenaire.
-            </div>
-          )}
-          {serviceChats?.slice(0, 3).map((chat) => (
-            <Link key={chat.id} href={`/lead-chat/${chat.id}?email=${encodeURIComponent(chat.email)}`} className="rounded-2xl border border-ink-100 bg-white p-5 shadow-soft transition hover:shadow-card">
-              <p className="text-xs font-bold uppercase tracking-wider text-brand-700">{chat.service?.category || 'Service'}</p>
-              <h3 className="mt-1 font-display text-lg font-bold text-ink-950">{chat.service?.name || 'Conversation service'}</h3>
-              <p className="mt-2 line-clamp-2 text-sm text-ink-600">{chat.lastMessage?.body || chat.message || 'Ouvrir la conversation'}</p>
-              <p className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-ink-500">
-                <MessageCircle className="h-3.5 w-3.5" /> {(chat.messages || []).length} message{(chat.messages || []).length > 1 ? 's' : ''}
-              </p>
-            </Link>
-          ))}
-        </div>
-      </section>
+      {/* Service messages have moved to /messages?tab=services */}
 
       {/* Guides */}
       <section>

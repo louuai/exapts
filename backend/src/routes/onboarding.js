@@ -6,12 +6,15 @@ import { logAdminAction } from '../middleware/adminLog.js';
 
 const router = Router();
 
-const INTENTS = ['live', 'invest', 'retirement', 'vacation', 'business'];
+const INTENTS = ['live', 'invest', 'retirement', 'vacation', 'business', 'remote'];
 const BUDGETS = ['lt_2000', '2000_5000', '5000_20000', 'gt_20000'];
 const HOUSEHOLDS = ['alone', 'couple', 'family'];
 const DURATIONS = ['short_term', 'long_term', 'permanent'];
-const SERVICES = ['real_estate', 'tax_optimization', 'banking', 'visa_assistance', 'relocation', 'schooling', 'healthcare', 'concierge', 'car_rental', 'investment_advisory'];
+const SERVICES = ['real_estate', 'tax_optimization', 'banking', 'visa_assistance', 'relocation', 'schooling', 'healthcare', 'concierge', 'car_rental', 'investment_advisory', 'legal', 'business_setup'];
 const CONTACTS = ['whatsapp', 'email', 'phone', 'concierge_callback'];
+const ORIGINS = ['fr', 'be', 'ch', 'ca', 'lu', 'uk', 'za', 'de', 'other'];
+const PRO_STATUSES = ['employee', 'entrepreneur', 'freelance', 'retired', 'student', 'other'];
+const ZONES = ['grand-baie', 'tamarin', 'black-river', 'flic-flac', 'moka', 'ebene', 'port-louis', 'curepipe', 'undecided'];
 
 function asArray(value) {
   return Array.isArray(value) ? value : [];
@@ -19,10 +22,18 @@ function asArray(value) {
 
 function cleanProfilePayload(body = {}, partial = false) {
   const data = {};
-  if (body.currentStep !== undefined) data.currentStep = Math.max(1, Math.min(6, Number(body.currentStep) || 1));
+  if (body.currentStep !== undefined) data.currentStep = Math.max(1, Math.min(9, Number(body.currentStep) || 1));
   if (body.intent !== undefined) {
     if (!INTENTS.includes(body.intent)) throw new Error('Invalid intent');
     data.intent = body.intent;
+  }
+  if (body.originCountry !== undefined) {
+    if (body.originCountry && !ORIGINS.includes(body.originCountry)) throw new Error('Invalid origin country');
+    data.originCountry = body.originCountry || null;
+  }
+  if (body.professionalStatus !== undefined) {
+    if (body.professionalStatus && !PRO_STATUSES.includes(body.professionalStatus)) throw new Error('Invalid professional status');
+    data.professionalStatus = body.professionalStatus || null;
   }
   if (body.budgetRange !== undefined) {
     if (!BUDGETS.includes(body.budgetRange)) throw new Error('Invalid budget range');
@@ -35,6 +46,11 @@ function cleanProfilePayload(body = {}, partial = false) {
   if (body.hasKids !== undefined) data.hasKids = Boolean(body.hasKids);
   if (body.luxuryPreference !== undefined) data.luxuryPreference = Boolean(body.luxuryPreference);
   if (body.lifestyleAreas !== undefined) data.lifestyleAreas = asArray(body.lifestyleAreas).slice(0, 8);
+  if (body.preferredZones !== undefined) {
+    const selected = asArray(body.preferredZones);
+    if (selected.some((item) => !ZONES.includes(item))) throw new Error('Invalid zone selection');
+    data.preferredZones = selected.slice(0, 9);
+  }
   if (body.servicesNeeded !== undefined) {
     const selected = asArray(body.servicesNeeded);
     if (selected.some((item) => !SERVICES.includes(item))) throw new Error('Invalid service selection');
@@ -101,7 +117,7 @@ router.patch('/me', requireAuth, async (req, res, next) => {
 
 router.post('/complete', requireAuth, async (req, res, next) => {
   try {
-    const data = cleanProfilePayload({ ...req.body, completed: true, currentStep: 6 }, true);
+    const data = cleanProfilePayload({ ...req.body, completed: true, currentStep: 9 }, true);
     const profile = await prisma.userOnboardingProfile.upsert({
       where: { userId: req.user.sub },
       create: { userId: req.user.sub, ...data },

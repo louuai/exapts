@@ -105,7 +105,9 @@ export default function Topbar() {
           >
             <Bell className="h-4.5 w-4.5" />
             {unread > 0 && (
-              <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white" />
+              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">
+                {unread > 9 ? '9+' : unread}
+              </span>
             )}
           </button>
           {openNotif && (
@@ -149,6 +151,8 @@ export default function Topbar() {
                         router.push('/community');
                       else if (['NEW_LEAD', 'NEW_VISIT_REQUEST'].includes(n.type)) router.push('/admin');
                       else if (n.type === 'NEW_PROPERTY' && p.propertyId) router.push(`/properties/${p.propertyId}`);
+                      else if (n.type === 'NEW_SERVICE_MESSAGE' && p.messageId) router.push('/messages?tab=services');
+                      else if (n.type === 'NEW_EVENT' && p.eventId) router.push(`/community?event=${p.eventId}`);
                     }}
                     className={cn(
                       'w-full text-left px-4 py-3 border-b border-ink-50 last:border-0 hover:bg-ink-50/60 transition flex gap-3',

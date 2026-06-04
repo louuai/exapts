@@ -142,7 +142,11 @@ router.get('/my-chats', requireAuth, async (req, res, next) => {
     res.json({
       chats: leads.map((lead) => {
         const notes = parseLeadNotes(lead.notes);
-        return { ...publicLead(lead), leadScore: lead.leadScore, messages: notes.chat, lastMessage: notes.chat.at(-1) || null };
+        // Approximate unread = number of partner messages not yet acknowledged.
+        // We use a per-lead JSON marker "clientLastReadAt" if present.
+        const lastRead = notes.clientLastReadAt ? new Date(notes.clientLastReadAt) : null;
+        const unread = notes.chat.filter((m) => m.sender === 'partner' && (!lastRead || new Date(m.createdAt) > lastRead)).length;
+        return { ...publicLead(lead), leadScore: lead.leadScore, messages: notes.chat, lastMessage: notes.chat.at(-1) || null, unread };
       }),
     });
   } catch (e) { next(e); }

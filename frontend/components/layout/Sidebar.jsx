@@ -13,6 +13,9 @@ import {
   Settings,
   HelpCircle,
   MessageCircle,
+  Car,
+  Tag,
+  CalendarDays,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
@@ -25,6 +28,9 @@ const items = [
   { href: '/guides',     icon: BookOpen,        key: 'nav.guides' },
   { href: '/community',  icon: Users,           key: 'nav.community' },
   { href: '/services',   icon: Briefcase,       key: 'nav.services',   label: 'Services' },
+  { href: '/events',     icon: CalendarDays,    key: 'nav.events',     label: 'Évènements' },
+  { href: '/bons-plans', icon: Tag,             key: 'nav.bonsPlans',  label: 'Bons plans' },
+  { href: '/car-rentals',icon: Car,             key: 'nav.cars',       label: 'Location auto' },
   { href: '/messages',   icon: MessageCircle,   key: 'nav.messages',   label: 'Messages' },
   { href: '/favorites',  icon: Heart,           key: 'nav.favorites' },
   { href: '/profile',    icon: User,            key: 'nav.profile' },
