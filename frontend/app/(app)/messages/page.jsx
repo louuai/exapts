@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MessageSquare, ArrowRight, Briefcase, Users } from 'lucide-react';
@@ -9,6 +9,14 @@ import { timeAgo } from '@/lib/utils';
 import { getSocket } from '@/lib/socket';
 
 export default function MessagesPage() {
+  return (
+    <Suspense fallback={<div className="text-ink-500 text-sm p-6">Chargement…</div>}>
+      <MessagesInner />
+    </Suspense>
+  );
+}
+
+function MessagesInner() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();

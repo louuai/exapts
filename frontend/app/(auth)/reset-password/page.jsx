@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertCircle, ArrowLeft, CheckCircle2, Lock } from 'lucide-react';
@@ -7,7 +7,17 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import Button from '@/components/ui/Button';
 
+// useSearchParams must be wrapped in <Suspense> for static prerendering to work
+// in Next.js 14+. Without this, `next build` errors with PRERENDER_ERROR.
 export default function ResetPasswordPage() {
+  return (
+    <Suspense fallback={<div className="text-ink-500 text-sm">Chargement…</div>}>
+      <ResetPasswordInner />
+    </Suspense>
+  );
+}
+
+function ResetPasswordInner() {
   const router = useRouter();
   const search = useSearchParams();
   const { setSession } = useAuth();

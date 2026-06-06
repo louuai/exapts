@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Mail, MessageSquare, Send } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -7,6 +7,14 @@ import { formatDate } from '@/lib/utils';
 import Button from '@/components/ui/Button';
 
 export default function LeadChatPage() {
+  return (
+    <Suspense fallback={<p className="text-ink-500 p-6">Chargement…</p>}>
+      <LeadChatInner />
+    </Suspense>
+  );
+}
+
+function LeadChatInner() {
   const params = useParams();
   const search = useSearchParams();
   const leadId = params?.id;
