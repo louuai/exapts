@@ -3,7 +3,21 @@ import IORedis from 'ioredis';
 import { prisma } from '../lib/prisma.js';
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://redis:6379';
-const connection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
+const REDIS_DISABLED = process.env.REDIS_DISABLED === 'true' || process.env.REDIS_DISABLED === true;
+
+const connection = REDIS_DISABLED ? null : new IORedis(REDIS_URL, {
+  maxRetriesPerRequest: null,
+  reconnectOnError(err) {
+    return !/WRONGPASS|NOAUTH/.test(String(err?.message || ''));
+  },
+});
+if (connection) {
+  connection.on('error', (err) => {
+    if (/WRONGPASS|NOAUTH/.test(String(err?.message || ''))) {
+      try { connection.disconnect(); } catch { /* ignore */ }
+    }
+  });
+}
 
 /**
  * Notification fan-out worker. Used for heavy broadcasts
@@ -13,6 +27,10 @@ const connection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
  *   - "fanout-property": notify users with notificationPrefs.newProperties = true
  */
 export function createNotificationWorker() {
+  if (REDIS_DISABLED || !connection) {
+    console.warn('[notification-worker] disabled (REDIS_DISABLED=true) — fan-out jobs will not run');
+    return { close: async () => {}, on: () => {} };
+  }
   return new Worker('notifications', async (job) => {
     if (job.name === 'fanout-property') {
       const { propertyId } = job.data;

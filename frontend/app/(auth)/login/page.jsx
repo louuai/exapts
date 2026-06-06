@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import Button from '@/components/ui/Button';
+import GoogleSignInButton from '@/components/feature/GoogleSignInButton';
 import { AlertCircle, Mail, Lock } from 'lucide-react';
 
 export default function LoginPage() {
@@ -13,8 +14,8 @@ export default function LoginPage() {
   const { t } = useI18n();
   const router = useRouter();
 
-  const [email, setEmail] = useState('demo@omega.mu');
-  const [password, setPassword] = useState('demo1234');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -24,13 +25,17 @@ export default function LoginPage() {
     setError(null);
     try {
       await login(email, password);
-      const onboarding = await api.onboardingMe().catch(() => null);
-      router.push(onboarding?.incomplete ? '/onboarding' : '/dashboard');
+      await routeAfterAuth();
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
+  }
+
+  async function routeAfterAuth() {
+    const onboarding = await api.onboardingMe().catch(() => null);
+    router.push(onboarding?.incomplete ? '/onboarding' : '/dashboard');
   }
 
   return (
@@ -59,15 +64,21 @@ export default function LoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              placeholder="vous@exemple.com"
               className="w-full h-12 pl-10 pr-3 rounded-xl border border-ink-200 bg-white text-sm focus:border-brand-400 focus:ring-4 focus:ring-brand-100 focus:outline-none transition"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-sm font-semibold text-ink-800 mb-1.5">
-            {t('auth.login.password')}
-          </label>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="block text-sm font-semibold text-ink-800">
+              {t('auth.login.password')}
+            </label>
+            <Link href="/forgot-password" className="text-xs font-semibold text-brand-700 hover:text-brand-800">
+              Mot de passe oublié ?
+            </Link>
+          </div>
           <div className="relative">
             <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-400" />
             <input
@@ -83,9 +94,18 @@ export default function LoginPage() {
         <Button type="submit" loading={loading} className="w-full h-12 mt-2">
           {loading ? t('auth.login.submitting') : t('auth.login.submit')}
         </Button>
-
-        <p className="text-xs text-ink-500 text-center pt-1">{t('auth.login.demo')}</p>
       </form>
+
+      {/* Divider + Google sign-in */}
+      <div className="mt-6 flex items-center gap-3">
+        <div className="flex-1 h-px bg-ink-100" />
+        <span className="text-xs uppercase tracking-wider text-ink-400 font-semibold">ou</span>
+        <div className="flex-1 h-px bg-ink-100" />
+      </div>
+
+      <div className="mt-5 flex justify-center">
+        <GoogleSignInButton onSuccess={routeAfterAuth} onError={(e) => setError(e.message)} />
+      </div>
 
       <p className="mt-8 text-center text-sm text-ink-600">
         {t('auth.login.noAccount')}{' '}

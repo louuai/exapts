@@ -29,8 +29,16 @@ router.get('/me', requireAuth, async (req, res, next) => {
       });
     }
     const score = await prisma.leadScore.findUnique({ where: { userId: req.user.sub } });
+
+    // Score / segment are sensitive business data. We only expose them to
+    // admin users (and to backend partner routes). Regular users get a boolean
+    // "personalized: true" so the dashboard can show "your feed is tailored"
+    // without revealing the numeric score or segment label.
+    const isAdmin = req.user.role === 'admin';
+    const safeScore = isAdmin && score ? score : (score ? { personalized: true } : null);
+
     res.json({
-      score,
+      score: safeScore,
       recommendations,
       properties: recommendations.filter((r) => r.type === 'property' && r.property).map((r) => ({ ...r.property, matchScore: r.score, matchReason: r.reason })),
       services: recommendations.filter((r) => r.type === 'service' && r.service).map((r) => ({ ...r.service, matchScore: r.score, matchReason: r.reason })),

@@ -15,7 +15,23 @@ import { logger } from '../lib/logger.js';
 import { env } from '../lib/env.js';
 
 const REDIS_URL = env.REDIS_URL;
-const connection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
+const REDIS_DISABLED = env.REDIS_DISABLED === true || env.REDIS_DISABLED === 'true';
+// Workers cannot run without Redis. When disabled, createEmailWorker() returns
+// a no-op stub so the worker process boots without errors.
+const connection = REDIS_DISABLED ? null : new IORedis(REDIS_URL, {
+  maxRetriesPerRequest: null,
+  reconnectOnError(err) {
+    return !/WRONGPASS|NOAUTH/.test(String(err?.message || ''));
+  },
+});
+if (connection) {
+  connection.on('error', (err) => {
+    if (/WRONGPASS|NOAUTH/.test(String(err?.message || ''))) {
+      // Avoid the spam loop — disconnect and bail.
+      try { connection.disconnect(); } catch { /* ignore */ }
+    }
+  });
+}
 
 const APP_URL = env.APP_URL;
 
@@ -87,6 +103,10 @@ function welcomeUserHtml(user) {
 }
 
 export function createEmailWorker() {
+  if (REDIS_DISABLED || !connection) {
+    console.warn('[email-worker] disabled (REDIS_DISABLED=true) — emails will not be sent');
+    return { close: async () => {}, on: () => {} };
+  }
   return new Worker('email', async (job) => {
     const { name, data } = job;
 

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
 import Button from '@/components/ui/Button';
+import GoogleSignInButton from '@/components/feature/GoogleSignInButton';
 import { AlertCircle, Mail, Lock, User } from 'lucide-react';
 
 export default function SignupPage() {
@@ -101,6 +102,16 @@ export default function SignupPage() {
           {loading ? t('auth.signup.submitting') : t('auth.signup.submit')}
         </Button>
       </form>
+
+      <div className="mt-6 flex items-center gap-3">
+        <div className="flex-1 h-px bg-ink-100" />
+        <span className="text-xs uppercase tracking-wider text-ink-400 font-semibold">ou</span>
+        <div className="flex-1 h-px bg-ink-100" />
+      </div>
+
+      <div className="mt-5 flex justify-center">
+        <GoogleSignInButton onSuccess={() => router.push('/onboarding')} onError={(e) => setError(e.message)} />
+      </div>
 
       <p className="mt-8 text-center text-sm text-ink-600">
         {t('auth.signup.haveAccount')}{' '}

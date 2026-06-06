@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import {
   Users, Building2, Inbox, CalendarCheck, MessageSquare, Briefcase,
-  TrendingUp, ArrowRight, Sparkles,
+  TrendingUp, ArrowRight, Sparkles, CalendarDays, Tag, Car,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { timeAgo } from '@/lib/utils';
@@ -33,6 +33,12 @@ export default function AdminOverviewPage() {
     { label: 'Messages',          value: s?.messages,      icon: MessageSquare, tone: 'violet', href: '/admin/messages', sub: s ? `${s.openMessages} ouverts` : '' },
   ];
 
+  const communityCards = [
+    { label: 'Évènements',        value: s?.events,        icon: CalendarDays, tone: 'brand',   href: '/admin/events',      sub: s ? `${s.upcomingEvents} à venir` : '' },
+    { label: 'Bons plans',        value: s?.bonsPlans,     icon: Tag,          tone: 'amber',   href: '/admin/bons-plans',  sub: s ? `${s.activeBonsPlans} actifs` : '' },
+    { label: 'Location auto',     value: s?.carRentals,    icon: Car,          tone: 'violet',  href: '/admin/car-rentals', sub: s ? `${s.availableCarRentals} disponibles` : '' },
+  ];
+
   return (
     <div className="max-w-7xl mx-auto space-y-8 animate-fadeIn">
       {/* Welcome banner */}
@@ -58,6 +64,21 @@ export default function AdminOverviewPage() {
           <KpiCard key={c.label} {...c} index={i} />
         ))}
       </div>
+
+      {/* Community-driven content KPIs (events / bons plans / car rentals) */}
+      <section>
+        <div className="flex items-end justify-between mb-3">
+          <div>
+            <h2 className="font-display font-bold text-lg text-ink-900">Communauté & contenu</h2>
+            <p className="text-sm text-ink-500">Contenu créé par les expatriés — modération possible en un clic.</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {communityCards.map((c, i) => (
+            <KpiCard key={c.label} {...c} index={i} />
+          ))}
+        </div>
+      </section>
 
       {/* Leads breakdown + recent leads (the business heart of OMEGA) */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-5">

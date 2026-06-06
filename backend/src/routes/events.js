@@ -1,9 +1,33 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { storeImage } from '../lib/storage.js';
 
 const router = Router();
+
+// Admin: list all events with author info (used by /admin/events)
+router.get('/admin/all', requireAuth, requireAdmin, async (_req, res, next) => {
+  try {
+    const events = await prisma.event.findMany({ orderBy: { createdAt: 'desc' }, take: 500 });
+    const authorIds = [...new Set(events.map((e) => e.authorId))];
+    const authors = authorIds.length
+      ? await prisma.user.findMany({ where: { id: { in: authorIds } }, select: { id: true, name: true, email: true } })
+      : [];
+    const map = Object.fromEntries(authors.map((a) => [a.id, a]));
+    res.json({ events: events.map((e) => ({ ...e, author: map[e.authorId] || null, attendeeCount: (e.attendeeIds || []).length })) });
+  } catch (e) { next(e); }
+});
+
+// Admin: hard-delete any event
+router.delete('/admin/:id', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    await prisma.event.delete({ where: { id: req.params.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    if (e.code === 'P2025') return res.status(404).json({ error: 'Event not found' });
+    next(e);
+  }
+});
 
 // GET /api/events?q=&category=&from=
 router.get('/', async (req, res, next) => {

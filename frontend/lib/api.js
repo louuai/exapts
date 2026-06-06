@@ -90,6 +90,9 @@ export const api = {
   updateProfile: (payload) => request('/api/auth/me', { method: 'PATCH', body: payload, auth: true }),
   changePassword: (payload) =>
     request('/api/auth/change-password', { method: 'POST', body: payload, auth: true }),
+  forgotPassword: (email) => request('/api/auth/forgot-password', { method: 'POST', body: { email } }),
+  resetPassword: (payload) => request('/api/auth/reset-password', { method: 'POST', body: payload }),
+  googleLogin: (credential) => request('/api/auth/google', { method: 'POST', body: { credential } }),
 
   // Guides
   guides: (params = {}) => request(`/api/guides${qs(params)}`),
@@ -231,6 +234,14 @@ export const api = {
   carRental:  (id) => request(`/api/car-rentals/${id}`),
   createCarRental: (payload) => request('/api/car-rentals', { method: 'POST', body: payload, auth: true }),
   deleteCarRental: (id) => request(`/api/car-rentals/${id}`, { method: 'DELETE', auth: true }),
+
+  // Admin moderation of community extras
+  adminEvents:        () => request('/api/events/admin/all', { auth: true }),
+  adminDeleteEvent:   (id) => request(`/api/events/admin/${id}`, { method: 'DELETE', auth: true }),
+  adminBonsPlans:     () => request('/api/bons-plans/admin/all', { auth: true }),
+  adminDeleteBonPlan: (id) => request(`/api/bons-plans/admin/${id}`, { method: 'DELETE', auth: true }),
+  adminCarRentals:    () => request('/api/car-rentals/admin/all', { auth: true }),
+  adminDeleteCarRental: (id) => request(`/api/car-rentals/admin/${id}`, { method: 'DELETE', auth: true }),
 };
 
 function qs(params) {

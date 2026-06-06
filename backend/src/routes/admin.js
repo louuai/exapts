@@ -56,6 +56,7 @@ router.get('/stats', requireAuth, requireAdmin, async (_req, res, next) => {
       userRoles, leadStatuses, visitStatuses, messageStatuses,
       propertyRegions, serviceCategories, leadSources,
       recentUsers, recentPosts, recentAdminLogs,
+      events, upcomingEvents, bonsPlans, activeBonsPlans, carRentals, availableCarRentals,
     ] = await Promise.all([
       prisma.user.count(),
       prisma.property.count(),
@@ -100,6 +101,14 @@ router.get('/stats', requireAuth, requireAdmin, async (_req, res, next) => {
       prisma.user.findMany({ where: { createdAt: { gte: monthAgo } }, select: { createdAt: true } }),
       prisma.post.findMany({ where: { createdAt: { gte: monthAgo } }, select: { createdAt: true } }),
       prisma.adminLog.findMany({ orderBy: { createdAt: 'desc' }, take: 8 }),
+      // Community extras — wrapped in `.catch(() => 0)` so a missing migration
+      // does not blow up the stats endpoint.
+      prisma.event.count().catch(() => 0),
+      prisma.event.count({ where: { startsAt: { gte: new Date() } } }).catch(() => 0),
+      prisma.bonPlan.count().catch(() => 0),
+      prisma.bonPlan.count({ where: { OR: [{ validUntil: null }, { validUntil: { gte: new Date() } }] } }).catch(() => 0),
+      prisma.carRental.count().catch(() => 0),
+      prisma.carRental.count({ where: { available: true } }).catch(() => 0),
     ]);
 
     const recentLeadsSeries = await prisma.lead.findMany({
@@ -133,6 +142,9 @@ router.get('/stats', requireAuth, requireAdmin, async (_req, res, next) => {
         visits, pendingVisits,
         messages: inquiries, openMessages: openInquiries,
         posts,
+        events, upcomingEvents,
+        bonsPlans, activeBonsPlans,
+        carRentals, availableCarRentals,
       },
       analytics: {
         content: {

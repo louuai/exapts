@@ -182,4 +182,141 @@ router.post('/change-password', requireAuth, validate(schemas.changePassword), a
   } catch (e) { next(e); }
 });
 
+// ===========================================================================
+// PASSWORD RESET
+// We store a single-use token + expiry on the User row. The token is signed
+// with HMAC-style hash so even DB compromise doesn't leak the raw token.
+// In production, wire the email job (lib/queue.js -> email worker) to actually
+// send the link. For now we always return ok and log the link.
+// ===========================================================================
+import crypto from 'crypto';
+
+function makeResetToken() {
+  const raw  = crypto.randomBytes(32).toString('hex');
+  const hash = crypto.createHash('sha256').update(raw).digest('hex');
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1h
+  return { raw, hash, expiresAt };
+}
+
+/* POST /api/auth/forgot-password — body: { email } */
+router.post('/forgot-password', authLimiter, async (req, res, next) => {
+  try {
+    const email = normalizeEmail(req.body?.email);
+    if (!email) return res.status(400).json({ error: 'Email required' });
+
+    // ALWAYS reply 200 to avoid leaking which emails exist on the platform.
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) return res.json({ ok: true });
+
+    const { raw, hash, expiresAt } = makeResetToken();
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { resetTokenHash: hash, resetTokenExpiresAt: expiresAt },
+    });
+
+    const appUrl = process.env.APP_URL || 'http://localhost:3000';
+    const resetUrl = `${appUrl}/reset-password?token=${raw}&email=${encodeURIComponent(email)}`;
+
+    // Try to enqueue an email — if Redis is disabled, fall back to logging.
+    try {
+      await enqueue('email', 'password-reset', { userId: user.id, email, resetUrl });
+    } catch { /* noop */ }
+    logger.info({ email, resetUrl: process.env.NODE_ENV === 'production' ? '[redacted]' : resetUrl }, 'password reset requested');
+
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+/* POST /api/auth/reset-password — body: { email, token, newPassword } */
+router.post('/reset-password', authLimiter, async (req, res, next) => {
+  try {
+    const email = normalizeEmail(req.body?.email);
+    const token = String(req.body?.token || '');
+    const newPassword = String(req.body?.newPassword || '');
+    if (!email || !token || newPassword.length < 8) {
+      return res.status(400).json({ error: 'Email, token et mot de passe (8+ caractères) requis' });
+    }
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user || !user.resetTokenHash || !user.resetTokenExpiresAt) {
+      return res.status(400).json({ error: 'Lien de réinitialisation invalide ou expiré' });
+    }
+    if (new Date(user.resetTokenExpiresAt) < new Date()) {
+      return res.status(400).json({ error: 'Le lien a expiré, redemandez-en un nouveau' });
+    }
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    if (hash !== user.resetTokenHash) {
+      return res.status(400).json({ error: 'Lien de réinitialisation invalide' });
+    }
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash: bcrypt.hashSync(newPassword, BCRYPT_ROUNDS),
+        resetTokenHash: null,
+        resetTokenExpiresAt: null,
+      },
+    });
+    logger.info({ userId: user.id }, 'password reset');
+    res.json({ ok: true, token: makeToken(user), user: serializeUser(user) });
+  } catch (e) { next(e); }
+});
+
+// ===========================================================================
+// GOOGLE OAUTH (id_token from Google Identity Services on the frontend)
+// We accept the id_token sent by GIS, verify it with Google's tokeninfo
+// endpoint, then either log in or create the user.
+// ===========================================================================
+/* POST /api/auth/google — body: { credential } */
+router.post('/google', authLimiter, async (req, res, next) => {
+  try {
+    const credential = String(req.body?.credential || '');
+    if (!credential) return res.status(400).json({ error: 'Google credential required' });
+
+    // Verify via Google's official tokeninfo (no extra dependency). In a
+    // hardened setup, swap for google-auth-library for offline verification.
+    const verifyUrl = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`;
+    const resp = await fetch(verifyUrl);
+    if (!resp.ok) return res.status(401).json({ error: 'Token Google invalide' });
+    const payload = await resp.json();
+
+    // Optional: enforce client ID if set
+    const expectedAud = process.env.GOOGLE_CLIENT_ID;
+    if (expectedAud && payload.aud !== expectedAud) {
+      return res.status(401).json({ error: 'Audience Google inattendue' });
+    }
+    if (!payload.email || payload.email_verified !== 'true') {
+      return res.status(401).json({ error: 'Email Google non vérifié' });
+    }
+
+    const email = normalizeEmail(payload.email);
+    const name  = payload.name || email.split('@')[0];
+    const avatar = payload.picture || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name)}`;
+
+    let user = await prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      // First-time Google sign-in → create the user. We store a random
+      // bcrypt hash so the password-login flow still requires a real password
+      // reset (the user can set one via "Forgot password").
+      const randomPwd = crypto.randomBytes(24).toString('hex');
+      user = await prisma.user.create({
+        data: {
+          email,
+          name,
+          avatar,
+          passwordHash: bcrypt.hashSync(randomPwd, BCRYPT_ROUNDS),
+          role: 'user',
+        },
+      });
+      logger.info({ userId: user.id, email }, 'user created via google');
+    } else if (!user.avatar && avatar) {
+      // Keep the picture fresh on subsequent logins.
+      await prisma.user.update({ where: { id: user.id }, data: { avatar } });
+    }
+
+    res.json({ token: makeToken(user), user: serializeUser(user) });
+  } catch (e) {
+    logger.error({ err: e?.message }, 'google login failed');
+    next(e);
+  }
+});
+
 export default router;

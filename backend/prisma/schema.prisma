@@ -35,6 +35,13 @@ model User {
   lockedUntil         DateTime?
   lastLoginAt         DateTime?
 
+  // Password reset (single-use, expires in 1h)
+  resetTokenHash       String?
+  resetTokenExpiresAt  DateTime?
+
+  // OAuth (Google etc.) — provider IDs we know about
+  googleId             String?  @unique
+
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

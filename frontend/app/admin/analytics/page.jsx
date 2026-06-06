@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Activity, Building2, Briefcase, Inbox, Users, MessageSquare, ShieldCheck } from 'lucide-react';
+import { Activity, Building2, Briefcase, Inbox, Users, MessageSquare, ShieldCheck, CalendarDays, Tag, Car } from 'lucide-react';
 import { api } from '@/lib/api';
 
 export default function AdminAnalyticsPage() {
@@ -33,6 +33,13 @@ export default function AdminAnalyticsPage() {
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => <KpiCard key={card.label} {...card} />)}
+      </div>
+
+      {/* Community-driven content KPIs */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <KpiCard label="Évènements" value={stats.events || 0} sub={`${stats.upcomingEvents || 0} à venir`} Icon={CalendarDays} tone="brand" />
+        <KpiCard label="Bons plans" value={stats.bonsPlans || 0} sub={`${stats.activeBonsPlans || 0} actifs`} Icon={Tag} tone="amber" />
+        <KpiCard label="Location auto" value={stats.carRentals || 0} sub={`${stats.availableCarRentals || 0} disponibles`} Icon={Car} tone="violet" />
       </div>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">

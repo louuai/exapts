@@ -15,7 +15,8 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import PostCard from '@/components/feature/PostCard';
+import InstaPostCard from '@/components/feature/InstaPostCard';
+import StoriesRail from '@/components/feature/StoriesRail';
 import PostComposer from '@/components/feature/PostComposer';
 import UserSearchInput from '@/components/feature/UserSearchInput';
 import { PostSkeleton } from '@/components/ui/Skeleton';
@@ -147,13 +148,19 @@ export default function CommunityPage() {
 
             {tab === 'feed' && (
               <>
-                <PostComposer
-                  onPosted={(p) => setPosts((curr) => [p, ...(curr || [])])}
-                />
+                {/* Stories rail à la Instagram */}
+                <StoriesRail posts={posts || []} currentUser={user} />
+
+                <div id="composer">
+                  <PostComposer
+                    onPosted={(p) => setPosts((curr) => [p, ...(curr || [])])}
+                  />
+                </div>
+
                 {posts === null
                   ? Array.from({ length: 3 }).map((_, i) => <PostSkeleton key={i} />)
                   : posts.map((p) => (
-                      <PostCard
+                      <InstaPostCard
                         key={p.feedKey || p.id}
                         post={p}
                         onDeleted={(id) => setPosts((curr) => curr.filter((x) => x.id !== id))}

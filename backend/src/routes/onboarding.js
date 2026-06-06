@@ -23,26 +23,40 @@ function asArray(value) {
 function cleanProfilePayload(body = {}, partial = false) {
   const data = {};
   if (body.currentStep !== undefined) data.currentStep = Math.max(1, Math.min(9, Number(body.currentStep) || 1));
+
+  // Enum fields — treat empty string / null as "not set yet" (autosave can
+  // legitimately PATCH with empty values during early onboarding steps).
   if (body.intent !== undefined) {
-    if (!INTENTS.includes(body.intent)) throw new Error('Invalid intent');
-    data.intent = body.intent;
+    if (!body.intent) data.intent = null;
+    else if (!INTENTS.includes(body.intent)) throw new Error('Invalid intent');
+    else data.intent = body.intent;
   }
   if (body.originCountry !== undefined) {
-    if (body.originCountry && !ORIGINS.includes(body.originCountry)) throw new Error('Invalid origin country');
-    data.originCountry = body.originCountry || null;
+    if (!body.originCountry) data.originCountry = null;
+    else if (!ORIGINS.includes(body.originCountry)) throw new Error('Invalid origin country');
+    else data.originCountry = body.originCountry;
   }
   if (body.professionalStatus !== undefined) {
-    if (body.professionalStatus && !PRO_STATUSES.includes(body.professionalStatus)) throw new Error('Invalid professional status');
-    data.professionalStatus = body.professionalStatus || null;
+    if (!body.professionalStatus) data.professionalStatus = null;
+    else if (!PRO_STATUSES.includes(body.professionalStatus)) throw new Error('Invalid professional status');
+    else data.professionalStatus = body.professionalStatus;
   }
   if (body.budgetRange !== undefined) {
-    if (!BUDGETS.includes(body.budgetRange)) throw new Error('Invalid budget range');
-    data.budgetRange = body.budgetRange;
+    if (!body.budgetRange) data.budgetRange = null;
+    else if (!BUDGETS.includes(body.budgetRange)) throw new Error('Invalid budget range');
+    else data.budgetRange = body.budgetRange;
   }
   if (body.household !== undefined) {
-    if (!HOUSEHOLDS.includes(body.household)) throw new Error('Invalid household');
-    data.household = body.household;
+    if (!body.household) data.household = null;
+    else if (!HOUSEHOLDS.includes(body.household)) throw new Error('Invalid household');
+    else data.household = body.household;
   }
+  if (body.duration !== undefined) {
+    if (!body.duration) data.duration = null;
+    else if (!DURATIONS.includes(body.duration)) throw new Error('Invalid duration');
+    else data.duration = body.duration;
+  }
+
   if (body.hasKids !== undefined) data.hasKids = Boolean(body.hasKids);
   if (body.luxuryPreference !== undefined) data.luxuryPreference = Boolean(body.luxuryPreference);
   if (body.lifestyleAreas !== undefined) data.lifestyleAreas = asArray(body.lifestyleAreas).slice(0, 8);
@@ -56,10 +70,12 @@ function cleanProfilePayload(body = {}, partial = false) {
     if (selected.some((item) => !SERVICES.includes(item))) throw new Error('Invalid service selection');
     data.servicesNeeded = selected;
   }
-  if (body.arrivalDate !== undefined) data.arrivalDate = body.arrivalDate ? new Date(body.arrivalDate) : null;
-  if (body.duration !== undefined) {
-    if (!DURATIONS.includes(body.duration)) throw new Error('Invalid duration');
-    data.duration = body.duration;
+  if (body.arrivalDate !== undefined) {
+    if (!body.arrivalDate) data.arrivalDate = null;
+    else {
+      const d = new Date(body.arrivalDate);
+      data.arrivalDate = Number.isNaN(d.getTime()) ? null : d;
+    }
   }
   if (body.contactPreferences !== undefined) {
     const selected = asArray(body.contactPreferences);
@@ -71,6 +87,7 @@ function cleanProfilePayload(body = {}, partial = false) {
     data.completed = Boolean(body.completed);
     data.completedAt = data.completed ? new Date() : null;
   }
+  // On final completion, intent is required.
   if (!partial && !data.intent) throw new Error('Intent required');
   return data;
 }

@@ -162,10 +162,13 @@ export default function OnboardingPage() {
     return () => { active = false; };
   }, [router]);
 
+  // Autosave: debounced to 1.5s to avoid spamming the API. We also keep a ref of
+  // the last successfully-saved payload so we never re-send identical data.
   useEffect(() => {
     if (loading) return;
-    const timer = setTimeout(() => autosave(), 500);
+    const timer = setTimeout(() => { autosave(); }, 1500);
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, step]);
 
   const canContinue = useMemo(() => {
@@ -192,11 +195,13 @@ export default function OnboardingPage() {
   }
 
   async function autosave() {
+    // Don't override the spinner if a completion is already in flight.
+    if (saving) return;
     setSaving(true);
     try {
       await api.saveOnboarding({ ...form, currentStep: step, completed: false });
     } catch {
-      // Keep the flow uninterrupted; final submit surfaces errors.
+      // Silent — the final "Générer mon expérience" surfaces real errors.
     } finally {
       setSaving(false);
     }
@@ -207,7 +212,12 @@ export default function OnboardingPage() {
     setSaving(true);
     setError(null);
     try {
-      await api.completeOnboarding({ ...form });
+      // Strip empty enum values so a stale autosave from an earlier step doesn't
+      // poison the payload (the backend now tolerates them too, but be safe).
+      const payload = { ...form };
+      ['intent', 'budgetRange', 'household', 'duration', 'originCountry', 'professionalStatus']
+        .forEach((k) => { if (!payload[k]) delete payload[k]; });
+      await api.completeOnboarding(payload);
       router.replace('/dashboard');
     } catch (err) {
       setError(err.message);

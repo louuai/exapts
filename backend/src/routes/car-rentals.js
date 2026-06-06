@@ -1,9 +1,31 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { storeImage } from '../lib/storage.js';
 
 const router = Router();
+
+router.get('/admin/all', requireAuth, requireAdmin, async (_req, res, next) => {
+  try {
+    const items = await prisma.carRental.findMany({ orderBy: { createdAt: 'desc' }, take: 500 });
+    const ownerIds = [...new Set(items.map((i) => i.ownerId).filter(Boolean))];
+    const owners = ownerIds.length
+      ? await prisma.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, name: true, email: true } })
+      : [];
+    const map = Object.fromEntries(owners.map((o) => [o.id, o]));
+    res.json({ rentals: items.map((r) => ({ ...r, owner: r.ownerId ? map[r.ownerId] || null : null })) });
+  } catch (e) { next(e); }
+});
+
+router.delete('/admin/:id', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    await prisma.carRental.delete({ where: { id: req.params.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    if (e.code === 'P2025') return res.status(404).json({ error: 'Rental not found' });
+    next(e);
+  }
+});
 
 router.get('/', async (req, res, next) => {
   try {

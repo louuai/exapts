@@ -66,6 +66,14 @@ export function AuthProvider({ children }) {
     return data.user;
   }, [clearAdminSession]);
 
+  // For external sign-in flows (Google OAuth, magic link, etc.)
+  const setSession = useCallback((u, token) => {
+    if (token) window.localStorage.setItem('omega.token', token);
+    clearAdminSession();
+    setUser(u);
+    setTimeout(() => getSocket(), 0);
+  }, [clearAdminSession]);
+
   const signup = useCallback(async (payload) => {
     const data = await api.signup(payload);
     window.localStorage.setItem('omega.token', data.token);
@@ -109,6 +117,7 @@ export function AuthProvider({ children }) {
       refresh,
       isAdmin,
       setUser,
+      setSession,
       adminSessionReady,
       startAdminSession,
       clearAdminSession,

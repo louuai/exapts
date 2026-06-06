@@ -4,21 +4,24 @@ import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard, Building2, Users, Briefcase, Inbox, CalendarCheck, MessageSquare,
   ArrowLeft, Shield, LineChart,
-  Handshake,
+  Handshake, CalendarDays, Tag, Car,
 } from 'lucide-react';
 import Logo from '@/components/ui/Logo';
 import { cn } from '@/lib/utils';
 
 const items = [
-  { href: '/admin',            icon: LayoutDashboard, label: 'Vue d\'ensemble' },
-  { href: '/admin/properties', icon: Building2,       label: 'Biens immobiliers' },
-  { href: '/admin/services',   icon: Briefcase,       label: 'Annuaire de services' },
-  { href: '/admin/partners',   icon: Handshake,       label: 'Partenaires' },
-  { href: '/admin/leads',      icon: Inbox,           label: 'Leads' },
-  { href: '/admin/visits',     icon: CalendarCheck,   label: 'Demandes de visite' },
-  { href: '/admin/messages',   icon: MessageSquare,   label: 'Messages' },
-  { href: '/admin/users',      icon: Users,           label: 'Utilisateurs' },
-  { href: '/admin/analytics',  icon: LineChart,       label: 'Analytics' },
+  { href: '/admin',             icon: LayoutDashboard, label: 'Vue d\'ensemble' },
+  { href: '/admin/properties',  icon: Building2,       label: 'Biens immobiliers' },
+  { href: '/admin/services',    icon: Briefcase,       label: 'Annuaire services' },
+  { href: '/admin/partners',    icon: Handshake,       label: 'Partenaires' },
+  { href: '/admin/events',      icon: CalendarDays,    label: 'Évènements' },
+  { href: '/admin/bons-plans',  icon: Tag,             label: 'Bons plans' },
+  { href: '/admin/car-rentals', icon: Car,             label: 'Location auto' },
+  { href: '/admin/leads',       icon: Inbox,           label: 'Leads' },
+  { href: '/admin/visits',      icon: CalendarCheck,   label: 'Demandes de visite' },
+  { href: '/admin/messages',    icon: MessageSquare,   label: 'Messages' },
+  { href: '/admin/users',       icon: Users,           label: 'Utilisateurs' },
+  { href: '/admin/analytics',   icon: LineChart,       label: 'Analytics' },
 ];
 
 export default function AdminSidebar() {

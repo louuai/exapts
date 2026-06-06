@@ -35,15 +35,17 @@ export default function DashboardPage() {
     <div className="max-w-7xl mx-auto space-y-10 animate-fadeIn">
       <HeroBanner />
 
+      {/* Personalized banner — we show the user *that* their feed is tailored,
+          but we hide the score/segment which is internal admin/partner data. */}
       {matching?.score && (
         <section className="rounded-3xl border border-brand-100 bg-white/90 p-5 shadow-soft">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-700">Experience personnalisee</p>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-700">Expérience personnalisée</p>
               <h2 className="mt-1 font-display text-2xl font-extrabold text-ink-950">
-                Profil {matching.score.segment} · score {matching.score.totalScore}
+                Votre feed est adapté à votre projet
               </h2>
-              <p className="mt-1 text-sm text-ink-600">Vos biens, services et guides sont maintenant classes selon votre projet.</p>
+              <p className="mt-1 text-sm text-ink-600">Biens, services et guides classés selon vos préférences d&apos;onboarding.</p>
             </div>
             <Link href="/onboarding" className="inline-flex h-10 items-center justify-center rounded-xl border border-ink-200 px-3 text-sm font-bold text-ink-700 hover:bg-ink-50">
               Ajuster mon profil
@@ -84,18 +86,18 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Properties */}
+      {/* Properties — personalized when matching data is available */}
       <section>
         <SectionHeader
-          title={t('home.featured.properties')}
-          subtitle={t('home.featured.properties.sub')}
+          title={matching?.properties?.length ? 'Biens recommandés pour vous' : t('home.featured.properties')}
+          subtitle={matching?.properties?.length ? 'Classés selon vos zones et budget préférés.' : t('home.featured.properties.sub')}
           href="/properties"
           linkLabel={t('home.viewAll')}
         />
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {properties === null
             ? Array.from({ length: 3 }).map((_, i) => <PropertyCardSkeleton key={i} />)
-            : recommendedProperties?.slice(0, 3).map((p) => <PropertyCard key={p.id} property={p} />)}
+            : recommendedProperties?.slice(0, 3).map((p) => <PropertyCard key={p.id} property={p} recommended={Boolean(matching?.properties?.length)} />)}
         </div>
       </section>
 

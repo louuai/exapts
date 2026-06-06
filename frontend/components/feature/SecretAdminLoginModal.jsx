@@ -12,7 +12,7 @@ import { useAuth } from '@/lib/auth';
  */
 export default function SecretAdminLoginModal({ open, onClose }) {
   const { login, isAdmin, user } = useAuth();
-  const [email, setEmail] = useState('admin@omega.mu');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -109,10 +109,6 @@ export default function SecretAdminLoginModal({ open, onClose }) {
           <LogIn className="h-4 w-4" />
           {loading ? 'Connexion…' : 'Entrer dans le panel admin'}
         </Button>
-
-        <p className="text-[11px] text-ink-500 text-center">
-          Démo : <code className="bg-ink-100 px-1.5 py-0.5 rounded">admin@omega.mu / admin1234</code>
-        </p>
       </form>
     </Modal>
   );
