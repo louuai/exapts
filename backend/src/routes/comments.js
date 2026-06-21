@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { notify } from '../lib/notifications.js';
+import { sanitizeMultiline } from '../lib/sanitize.js';
 
 const router = Router();
 
@@ -24,8 +25,9 @@ router.get('/posts/:postId/comments', optionalAuth, async (req, res, next) => {
 /* POST /api/posts/:postId/comments */
 router.post('/posts/:postId/comments', requireAuth, async (req, res, next) => {
   try {
-    const { content, parentId } = req.body || {};
-    if (!content || !content.trim()) return res.status(400).json({ error: 'Content required' });
+    const content  = sanitizeMultiline(req.body?.content, { maxLength: 2000 });
+    const parentId = req.body?.parentId || null;
+    if (!content) return res.status(400).json({ error: 'Content required' });
 
     const post = await prisma.post.findUnique({ where: { id: req.params.postId } });
     if (!post) return res.status(404).json({ error: 'Post not found' });
@@ -34,8 +36,8 @@ router.post('/posts/:postId/comments', requireAuth, async (req, res, next) => {
       data: {
         postId: post.id,
         authorId: req.user.sub,
-        content: content.trim(),
-        parentId: parentId || null,
+        content,
+        parentId,
       },
       include: COMMENT_INCLUDE,
     });

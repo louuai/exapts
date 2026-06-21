@@ -4,19 +4,22 @@ import { prisma } from '../lib/prisma.js';
 import { signToken, signAdminSession, requireAuth } from '../middleware/auth.js';
 import { serializeUser } from '../lib/serializers.js';
 import { storeImage } from '../lib/storage.js';
-import { authLimiter, adminSessionLimiter } from '../middleware/rateLimit.js';
+import { authLimiter, adminSessionLimiter, passwordResetLimiter, oauthLimiter } from '../middleware/rateLimit.js';
 import { validate, schemas } from '../lib/validators.js';
 import { logger } from '../lib/logger.js';
 import { enqueue } from '../lib/queue.js';
+import { env } from '../lib/env.js';
+import { sanitizeText, normalizeEmail as cleanEmail } from '../lib/sanitize.js';
 
 const router = Router();
 
-const BCRYPT_ROUNDS = 10;                       // ≥ 10 as required
-const MAX_FAILED_ATTEMPTS = 5;                  // lock after 5 consecutive failures
-const LOCKOUT_MINUTES = 15;                     // lock duration
+// Env-driven for production tuning. Defaults: 12 rounds, 5 attempts, 15 min lockout.
+const BCRYPT_ROUNDS       = env.BCRYPT_ROUNDS;
+const MAX_FAILED_ATTEMPTS = env.MAX_FAILED_LOGIN_ATTEMPTS;
+const LOCKOUT_MINUTES     = env.LOGIN_LOCKOUT_MINUTES;
 
 const makeToken = (u) => signToken({ sub: u.id, email: u.email, role: u.role || 'user' });
-const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
+const normalizeEmail = cleanEmail;
 
 /* POST /api/auth/signup */
 router.post('/signup', authLimiter, validate(schemas.signup), async (req, res, next) => {
@@ -199,7 +202,7 @@ function makeResetToken() {
 }
 
 /* POST /api/auth/forgot-password — body: { email } */
-router.post('/forgot-password', authLimiter, async (req, res, next) => {
+router.post('/forgot-password', passwordResetLimiter, async (req, res, next) => {
   try {
     const email = normalizeEmail(req.body?.email);
     if (!email) return res.status(400).json({ error: 'Email required' });
@@ -228,7 +231,7 @@ router.post('/forgot-password', authLimiter, async (req, res, next) => {
 });
 
 /* POST /api/auth/reset-password — body: { email, token, newPassword } */
-router.post('/reset-password', authLimiter, async (req, res, next) => {
+router.post('/reset-password', passwordResetLimiter, async (req, res, next) => {
   try {
     const email = normalizeEmail(req.body?.email);
     const token = String(req.body?.token || '');
@@ -266,7 +269,7 @@ router.post('/reset-password', authLimiter, async (req, res, next) => {
 // endpoint, then either log in or create the user.
 // ===========================================================================
 /* POST /api/auth/google — body: { credential } */
-router.post('/google', authLimiter, async (req, res, next) => {
+router.post('/google', oauthLimiter, async (req, res, next) => {
   try {
     const credential = String(req.body?.credential || '');
     if (!credential) return res.status(400).json({ error: 'Google credential required' });

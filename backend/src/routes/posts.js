@@ -3,6 +3,8 @@ import { prisma } from '../lib/prisma.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { serializePost } from '../lib/serializers.js';
 import { notify } from '../lib/notifications.js';
+import { sanitizeMultiline, sanitizeText, sanitizeUrl } from '../lib/sanitize.js';
+import { createPostLimiter } from '../middleware/rateLimit.js';
 
 const router = Router();
 
@@ -79,12 +81,14 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
 });
 
 /* POST /api/posts */
-router.post('/', requireAuth, async (req, res, next) => {
+router.post('/', requireAuth, createPostLimiter, async (req, res, next) => {
   try {
-    const { content, image, tag } = req.body || {};
-    if (!content || !content.trim()) return res.status(400).json({ error: 'Content required' });
+    const content = sanitizeMultiline(req.body?.content, { maxLength: 4000 });
+    if (!content) return res.status(400).json({ error: 'Content required' });
+    const image = sanitizeUrl(req.body?.image);
+    const tag   = sanitizeText(req.body?.tag, { maxLength: 40 }) || 'Général';
     const created = await prisma.post.create({
-      data: { authorId: req.user.sub, content: content.trim(), image: image || null, tag: tag || 'Général' },
+      data: { authorId: req.user.sub, content, image, tag },
       include: POST_INCLUDE,
     });
     res.status(201).json({ post: serializePost(created, req.user.sub) });
@@ -101,11 +105,12 @@ router.patch('/:id', requireAuth, async (req, res, next) => {
 
     const data = { editedAt: new Date() };
     if (req.body.content !== undefined) {
-      if (!String(req.body.content).trim()) return res.status(400).json({ error: 'Content cannot be empty' });
-      data.content = String(req.body.content).trim();
+      const clean = sanitizeMultiline(req.body.content, { maxLength: 4000 });
+      if (!clean) return res.status(400).json({ error: 'Content cannot be empty' });
+      data.content = clean;
     }
-    if (req.body.image !== undefined) data.image = req.body.image || null;
-    if (req.body.tag   !== undefined) data.tag   = req.body.tag   || 'Général';
+    if (req.body.image !== undefined) data.image = req.body.image ? sanitizeUrl(req.body.image) : null;
+    if (req.body.tag   !== undefined) data.tag   = sanitizeText(req.body.tag, { maxLength: 40 }) || 'Général';
 
     const updated = await prisma.post.update({ where: { id: p.id }, data, include: POST_INCLUDE });
     res.json({ post: serializePost(updated, req.user.sub) });
