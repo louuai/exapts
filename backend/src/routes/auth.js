@@ -125,7 +125,7 @@ router.post('/admin-session', requireAuth, adminSessionLimiter, validate(schemas
   } catch (e) { next(e); }
 });
 
-/* POST /api/admin/register — create first admin account (open if no admin exists) */
+/* POST /api/auth/admin/register — create first admin account (open if no admin exists) */
 router.post('/admin/register', authLimiter, validate(schemas.adminRegister), async (req, res, next) => {
   try {
     const adminCount = await prisma.user.count({ where: { role: 'admin' } });

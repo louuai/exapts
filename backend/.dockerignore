@@ -3,9 +3,12 @@ npm-debug.log
 *.log
 .env
 .env.*
+!.env.example
 .git
 .gitignore
 .DS_Store
 README.md
 Dockerfile
 .dockerignore
+test
+coverage

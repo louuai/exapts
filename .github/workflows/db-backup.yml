@@ -1,0 +1,46 @@
+name: DB backup (weekly, encrypted)
+
+# Weekly logical backup of Neon production, ENCRYPTED before upload because
+# this repository is PUBLIC (artifacts must never be readable in clear).
+#
+# Required:
+#   environment `production` secret NEON_DIRECT_URL      (direct, non-pooled URL)
+#   repository variable BACKUP_AGE_RECIPIENT             (CEO's `age` public key, age1...)
+# Restore: see docs/ai-coo/BETA_DEPLOYMENT_RUNBOOK.md §8
+on:
+  schedule:
+    - cron: "43 2 * * 0"   # Sundays 02:43 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    environment: production
+    if: ${{ vars.BACKUP_AGE_RECIPIENT != '' }}
+    steps:
+      - name: Install PostgreSQL 18 client and age
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl ca-certificates age
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-18
+      - name: pg_dump → encrypt
+        env:
+          NEON_DIRECT_URL: ${{ secrets.NEON_DIRECT_URL }}
+        run: |
+          set -euo pipefail
+          STAMP=$(date -u +%Y%m%d-%H%M)
+          /usr/lib/postgresql/18/bin/pg_dump --format=custom --no-owner --no-privileges "$NEON_DIRECT_URL" \
+            | age -r "${{ vars.BACKUP_AGE_RECIPIENT }}" > "lesexpats-${STAMP}.dump.age"
+          ls -lh lesexpats-*.dump.age
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lesexpats-db-backup
+          path: lesexpats-*.dump.age
+          retention-days: 30
+          if-no-files-found: error

@@ -9,6 +9,8 @@ import { prisma } from './lib/prisma.js';
 import { initSocket } from './lib/socket.js';
 import { env } from './lib/env.js';
 import { errorHandler, forceHttps, helmetConfig } from './middleware/security.js';
+import { isAllowedOrigin } from './lib/cors.js';
+import { redactUrl } from './lib/redact.js';
 
 import authRoutes          from './routes/auth.js';
 import guidesRoutes        from './routes/guides.js';
@@ -42,22 +44,6 @@ if (env.TRUST_PROXY) app.set('trust proxy', 1);
 // We never reject with an Error (which would surface as "Failed to fetch" in the browser);
 // instead we omit the CORS headers and the browser reports a clear CORS error.
 // ----------------------------------------------------------------------
-const allowedOrigins = env.CORS_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean);
-const ALLOW_ANY_ORIGIN = allowedOrigins.includes('*');
-
-function isAllowedOrigin(origin) {
-  if (!origin) return true;                          // server-to-server / curl
-  if (ALLOW_ANY_ORIGIN) return true;
-  if (allowedOrigins.includes(origin)) return true;
-  // Vercel preview deployments: <project>-<hash>-<team>.vercel.app
-  try {
-    const { hostname } = new URL(origin);
-    if (hostname.endsWith('.vercel.app')) return true;
-    if (env.NODE_ENV !== 'production' && (hostname === 'localhost' || hostname === '127.0.0.1')) return true;
-  } catch { /* fallthrough */ }
-  return false;
-}
-
 // **PRIORITY** — answer every OPTIONS preflight as the very first middleware,
 // BEFORE helmet/forceHttps/json/rateLimit/etc. This guarantees a 204 even if a
 // downstream service (Redis, DB) is unhealthy. This is what was making login
@@ -69,11 +55,20 @@ app.use((req, res, next) => {
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', req.headers['access-control-request-headers'] || 'Content-Type, Authorization, X-Admin-Session');
+    res.setHeader('Access-Control-Allow-Headers', req.headers['access-control-request-headers'] || 'Content-Type, Authorization, X-Admin-Session, X-Chat-Token');
     res.setHeader('Access-Control-Max-Age', '86400');
   }
   if (req.method === 'OPTIONS') return res.status(204).end();
   next();
+});
+
+/* Liveness — process only, NEVER touches the database.
+   Use this for platform health checks and uptime monitors so they don't keep
+   the Neon compute awake (Neon Free: 100 CU-hours/month). Registered before
+   forceHttps so platform probes over plain HTTP are never redirected. */
+app.get('/api/live', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ status: 'ok', service: 'omega-api', uptimeSeconds: Math.round(process.uptime()) });
 });
 
 app.use(forceHttps);
@@ -86,12 +81,15 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Session'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Session', 'X-Chat-Token'],
   exposedHeaders: ['Content-Length', 'X-Request-Id'],
   maxAge: 86400,
 }));
 
 app.use(express.json({ limit: '8mb' })); // allow data-URL image uploads
+// Access log: same format as before, but secrets that could still appear in a
+// URL (legacy ?token= links, emails…) are masked before being written.
+morgan.token('url', (req) => redactUrl(req.originalUrl || req.url));
 app.use(morgan('dev'));
 
 const limiter = rateLimit({
@@ -102,13 +100,14 @@ const limiter = rateLimit({
 });
 app.use('/api/', limiter);
 
-/* Health */
+/* Readiness — checks the database. Call rarely (deploy checks, daily cron). */
 app.get('/api/health', async (_req, res) => {
-  let db = 'unknown';
-  try { await prisma.$queryRaw`SELECT 1`; db = 'ok'; }
-  catch (e) { db = 'down: ' + e.message; }
-  res.json({
-    status: 'ok', service: 'omega-api', version: '2.0.0',
+  let db = 'ok';
+  try { await prisma.$queryRaw`SELECT 1`; }
+  catch { db = 'down'; }
+  res.set('Cache-Control', 'no-store');
+  res.status(db === 'ok' ? 200 : 503).json({
+    status: db === 'ok' ? 'ok' : 'degraded', service: 'omega-api', version: '2.0.0',
     db, timestamp: new Date().toISOString(),
   });
 });
@@ -147,8 +146,26 @@ app.use(errorHandler);
 const httpServer = http.createServer(app);
 initSocket(httpServer);
 
-httpServer.listen(PORT, () => {
+if (process.env.OMEGA_NO_LISTEN !== 'true') httpServer.listen(PORT, () => {
   console.log(`\n  OMEGA API running on http://localhost:${PORT}`);
   console.log(`  Health: http://localhost:${PORT}/api/health`);
   console.log(`  Socket.io path: /socket.io\n`);
 });
+
+// Graceful shutdown (Render/Docker send SIGTERM on deploy, restart or sleep).
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`  ${signal} received — closing HTTP server and DB connections…`);
+  const force = setTimeout(() => process.exit(0), 10_000);
+  force.unref();
+  httpServer.close(async () => {
+    try { await prisma.$disconnect(); } catch { /* ignore */ }
+    process.exit(0);
+  });
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT',  () => shutdown('SIGINT'));
+
+export { app, httpServer };

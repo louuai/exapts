@@ -1,6 +1,7 @@
 import './globals.css';
 import { I18nProvider } from '@/lib/i18n';
 import { AuthProvider } from '@/lib/auth';
+import ApiStatusBanner from '@/components/feature/ApiStatusBanner';
 
 export const metadata = {
   title: 'OMEGA — Plateforme pour expatriés à Maurice',
@@ -18,6 +19,7 @@ export default function RootLayout({ children }) {
   return (
     <html lang="fr">
       <body>
+        <ApiStatusBanner />
         <I18nProvider>
           <AuthProvider>{children}</AuthProvider>
         </I18nProvider>

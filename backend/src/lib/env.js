@@ -11,6 +11,8 @@
 import { z } from 'zod';
 import crypto from 'crypto';
 
+// Any value starting with "change-me" is a documentation placeholder.
+const PLACEHOLDER_PREFIX = 'change-me';
 const WEAK_DEFAULTS = new Set([
   'change-me-to-a-long-random-string',
   'omega-dev-secret-change-me',
@@ -33,12 +35,33 @@ function entropyBits(s) {
   return h * len;
 }
 
-function secretSchema(name) {
-  return z.string()
-    .min(32, `${name} must be at least 32 chars (use 64+ in production)`)
-    .refine((v) => !WEAK_DEFAULTS.has(v), {
-      message: `${name} is a known weak default — regenerate with: openssl rand -hex 32`,
+// Strict boolean parsing for env flags. z.coerce.boolean() would turn the
+// string "false" into true (any non-empty string is truthy), which silently
+// enabled REDIS_DISABLED / TRUST_PROXY / FORCE_HTTPS when set to "false".
+export function parseBool(value, fallback = false) {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (typeof value === 'boolean') return value;
+  const v = String(value).trim().toLowerCase();
+  if (['true', '1', 'yes', 'on'].includes(v)) return true;
+  if (['false', '0', 'no', 'off'].includes(v)) return false;
+  return fallback;
+}
+const envBool = (fallback = false) =>
+  z.preprocess((v) => parseBool(v, fallback), z.boolean());
+
+const SECRET_HINT = 'local: run `npm run env:init` (backend/); hosting: openssl rand -hex 32';
+
+function secretSchema(name, { optional = false } = {}) {
+  const inner = z.string({ required_error: `${name} is missing — ${SECRET_HINT}` })
+    .min(32, `${name} must be at least 32 chars (use 64+ in production) — ${SECRET_HINT}`)
+    .refine((v) => !WEAK_DEFAULTS.has(v) && !v.toLowerCase().startsWith(PLACEHOLDER_PREFIX), {
+      message: `${name} is a placeholder / known weak default — ${SECRET_HINT}`,
     });
+  // An empty value ("JWT_SECRET=" in .env) counts as missing, not as a string.
+  return z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    optional ? inner.optional() : inner,
+  );
 }
 
 const schema = z.object({
@@ -48,22 +71,30 @@ const schema = z.object({
   // Auth secrets — required
   JWT_SECRET:           secretSchema('JWT_SECRET'),
   JWT_EXPIRES_IN:       z.string().default('7d'),
-  PARTNER_JWT_SECRET:   secretSchema('PARTNER_JWT_SECRET').optional(),
+  PARTNER_JWT_SECRET:   secretSchema('PARTNER_JWT_SECRET', { optional: true }),
   PARTNER_JWT_EXPIRES_IN: z.string().default('7d'),
-  ADMIN_SESSION_SECRET: secretSchema('ADMIN_SESSION_SECRET').optional(),
+  ADMIN_SESSION_SECRET: secretSchema('ADMIN_SESSION_SECRET', { optional: true }),
   ADMIN_SESSION_EXPIRES_IN: z.string().default('30m'),
 
   // Data layer
   DATABASE_URL:   z.string().url(),
+  // Direct (non-pooled) connection used by the Prisma CLI for migrations.
+  DIRECT_URL:     z.string().url().optional(),
   REDIS_URL:      z.string().url().default('redis://redis:6379'),
-  REDIS_DISABLED: z.coerce.boolean().default(false),
+  REDIS_DISABLED: envBool(false),
 
   // CORS — comma-separated list of allowed origins
   CORS_ORIGIN:    z.string().default('http://localhost:3000'),
+  // Optional regex (anchored automatically) for preview deploy origins, e.g.
+  //   ^https://deploy-preview-\\d+--lesexpats\\.netlify\\.app$
+  // Previously ANY *.vercel.app origin was trusted.
+  CORS_ORIGIN_REGEX: z.string().optional(),
+  // Legacy lead chat lookups by email only (no token). Off by default.
+  LEAD_CHAT_ALLOW_EMAIL_ONLY: envBool(false),
 
   // Behind a TLS-terminating proxy (Cloudflare, Render, nginx…)
-  TRUST_PROXY:    z.coerce.boolean().default(false),
-  FORCE_HTTPS:    z.coerce.boolean().default(false),
+  TRUST_PROXY:    envBool(false),
+  FORCE_HTTPS:    envBool(false),
 
   // Hashing cost — bumped to 12 for production. 12 ≈ ~250ms per hash on common
   // hardware which is the sweet spot between brute-force resistance and UX.
@@ -98,6 +129,10 @@ export function loadEnv() {
     process.exit(1);
   }
   _env = parsed.data;
+
+  // Prisma reads DIRECT_URL from process.env (schema.prisma directUrl). When it
+  // is not provided (local dev, single URL), fall back to DATABASE_URL.
+  if (!process.env.DIRECT_URL) process.env.DIRECT_URL = _env.DATABASE_URL;
 
   // -------------------------------------------------------------------------
   // Additional runtime checks that zod can't easily express

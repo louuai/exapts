@@ -43,6 +43,24 @@ services:
       - omega
 
   # =======================================================================
+  # One-shot: apply Prisma migrations explicitly (never at API start)
+  # =======================================================================
+  migrate:
+    build:
+      context: ./backend
+    container_name: omega-migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://omega:omega@postgres:5432/omega?schema=public
+      DIRECT_URL: postgresql://omega:omega@postgres:5432/omega?schema=public
+    command: ["npx", "--no-install", "prisma", "migrate", "deploy"]
+    restart: "no"
+    networks:
+      - omega
+
+  # =======================================================================
   # Backend API + Socket.io
   # =======================================================================
   backend:
@@ -54,23 +72,25 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "4000:4000"
     environment:
       PORT: 4000
-      NODE_ENV: production
-      JWT_SECRET: change-me-to-a-long-random-string
+      NODE_ENV: development
+      JWT_SECRET: local-docker-only-jwt-secret-not-for-production-0001
       JWT_EXPIRES_IN: 7d
-      ADMIN_SESSION_SECRET: change-me-to-a-second-long-random-string
+      ADMIN_SESSION_SECRET: local-docker-only-admin-secret-not-for-production-02
       ADMIN_SESSION_EXPIRES_IN: 30m
-      PARTNER_JWT_SECRET: change-me-to-a-partner-long-random-string
+      PARTNER_JWT_SECRET: local-docker-only-partner-secret-not-for-production-3
       PARTNER_JWT_EXPIRES_IN: 7d
       CORS_ORIGIN: http://localhost:3000
       DATABASE_URL: postgresql://omega:omega@postgres:5432/omega?schema=public
       REDIS_URL: redis://redis:6379
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/live').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 10
@@ -94,12 +114,12 @@ services:
       backend:
         condition: service_healthy
     environment:
-      NODE_ENV: production
+      NODE_ENV: development
       DATABASE_URL: postgresql://omega:omega@postgres:5432/omega?schema=public
       REDIS_URL: redis://redis:6379
-      JWT_SECRET: change-me-to-a-long-random-string
-      ADMIN_SESSION_SECRET: change-me-to-a-second-long-random-string
-      PARTNER_JWT_SECRET: change-me-to-a-partner-long-random-string
+      JWT_SECRET: local-docker-only-jwt-secret-not-for-production-0001
+      ADMIN_SESSION_SECRET: local-docker-only-admin-secret-not-for-production-02
+      PARTNER_JWT_SECRET: local-docker-only-partner-secret-not-for-production-3
     command: ["node", "src/worker.js"]
     restart: unless-stopped
     networks:

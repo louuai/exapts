@@ -1,7 +1,9 @@
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
+import { env } from './env.js';
+import { isAllowedOrigin } from './cors.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'omega-dev-secret-change-me';
+const JWT_SECRET = env.JWT_SECRET;
 
 let _io = null;
 
@@ -10,7 +12,7 @@ export function initSocket(httpServer) {
   const io = new Server(httpServer, {
     path: '/socket.io',
     cors: {
-      origin: process.env.CORS_ORIGIN?.split(',') || '*',
+      origin(origin, cb) { cb(null, isAllowedOrigin(origin)); },
       credentials: true,
     },
   });

@@ -58,7 +58,7 @@ Une fois les images construites, ouvrir :
 
 Pour arrêter : `Ctrl+C` puis `docker compose down`.
 
-> Le frontend attend que le backend soit *healthy* (healthcheck `/api/health`) avant de démarrer — pas de race condition au boot.
+> Le frontend attend que le backend soit *healthy* (healthcheck `/api/live`) avant de démarrer. Les migrations passent par le service `migrate` (one-shot) : rien n'est migré ni seedé au démarrage de l'API.
 
 #### 📱 Tester l'app mobile dans Docker
 
@@ -104,21 +104,31 @@ Puis :
 
 #### Pré-requis
 
-- Node.js ≥ 18
-- npm ≥ 9 (ou yarn / pnpm)
+- Node.js 20 ou 22 (`>=20 <23`)
+- npm ≥ 10
+- Docker (pour la base PostgreSQL locale) — ou un PostgreSQL 16+ déjà installé
 - (Mobile uniquement) [Expo Go](https://expo.dev/client) sur votre téléphone, ou un émulateur iOS/Android
 
 ### 1) Backend
 
 ```bash
+docker compose up -d postgres   # base locale jetable (omega/omega, port 5432)
+
 cd backend
-cp .env.example .env
-npm install
-npm run dev          # ou npm start
+npm ci
+npm run env:init                # crée .env avec 3 secrets aléatoires (jamais affichés)
+npm run db:migrate:deploy       # applique les migrations Prisma
+npm run db:seed                 # contenu + comptes démo (local uniquement)
+npm run dev                     # ou npm start
 ```
 
+> ⚠️ Ne faites pas `cp .env.example .env` : les secrets y sont volontairement vides,
+> et l'API refuse de démarrer avec un secret vide ou de type « change-me ».
+> `npm run env:init` ne remplace jamais un `.env` existant (`-- --force` pour le régénérer).
+> Si vous utilisez votre propre PostgreSQL, adaptez `DATABASE_URL` / `DIRECT_URL` dans `.env`.
+
 L'API tourne sur **http://localhost:4000**.
-Vérifier la santé : `curl http://localhost:4000/api/health`
+Vérifier : `curl http://localhost:4000/api/live` (processus) puis `curl http://localhost:4000/api/health` (base de données).
 
 ### 2) Frontend (web)
 
@@ -126,8 +136,8 @@ Dans un nouveau terminal :
 
 ```bash
 cd frontend
-cp .env.example .env.local
-npm install
+cp .env.example .env.local      # aucun secret côté frontend
+npm ci
 npm run dev
 ```
 
@@ -147,14 +157,13 @@ dans `mobile/src/lib/api.js` pour atteindre le backend.
 
 ---
 
-## 🔑 Compte de démonstration
+## 🔑 Comptes de démonstration (développement local uniquement)
 
-```
-email    : demo@omega.mu
-password : demo1234
-```
-
-Pré-rempli sur l'écran de login.
+En local, `npm run db:seed` (backend) crée des comptes de démo
+(`demo@omega.mu` / `admin@omega.mu`). **Ils n'existent jamais en production** :
+le seed refuse la production, sauf `ALLOW_PROD_SEED=true`, et dans ce cas il ne crée que du
+contenu (aucun compte connectable). L'admin de production se crée via
+`POST /api/auth/admin/register` (ouvert uniquement tant qu'aucun admin n'existe).
 
 ---
 
@@ -191,10 +200,10 @@ Base URL : `http://localhost:4000/api`
 
 | Couche      | Technologies                                                            |
 | ----------- | ----------------------------------------------------------------------- |
-| **Backend** | Node 18, Express 4, JWT (jsonwebtoken), bcryptjs, helmet, cors, morgan, express-rate-limit, dotenv |
+| **Backend** | Node 20, Express 4, Prisma 5 + PostgreSQL, JWT (jsonwebtoken), bcryptjs, helmet, cors, morgan, express-rate-limit, dotenv |
 | **Web**     | Next.js 14 (App Router), React 18, TailwindCSS 3, Framer Motion, lucide-react |
 | **Mobile**  | Expo SDK 51, React Native 0.74, React Navigation 6, AsyncStorage, @expo/vector-icons |
-| **Data**    | Store en mémoire (in-process) — remplaçable par PostgreSQL / Prisma sans changer l'API |
+| **Data**    | PostgreSQL (Prisma 5, migrations versionnées) — Neon en bêta |
 
 ### Pourquoi pas Postgres dès la V1 ?
 

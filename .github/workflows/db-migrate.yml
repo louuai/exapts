@@ -1,0 +1,55 @@
+name: DB migrate (manual)
+
+# Applies committed Prisma migrations to Neon. NEVER runs automatically.
+# Each target uses a GitHub *environment* — configure "Required reviewers"
+# on the `production` environment so the CEO approves every run.
+#
+# Required secrets (per environment, Settings → Environments):
+#   NEON_DIRECT_URL   direct (non "-pooler") Neon connection string, sslmode=require
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Database to migrate"
+        required: true
+        type: choice
+        options: [staging, production]
+      dry_run:
+        description: "Only show migration status (no changes)"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrate-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: ${{ secrets.NEON_DIRECT_URL }}
+      DIRECT_URL: ${{ secrets.NEON_DIRECT_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Migration status (before)
+        run: npx --no-install prisma migrate status || true
+      - name: Apply pending migrations
+        if: ${{ !inputs.dry_run }}
+        run: npx --no-install prisma migrate deploy
+      - name: Migration status (after)
+        if: ${{ !inputs.dry_run }}
+        run: npx --no-install prisma migrate status

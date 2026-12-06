@@ -1,0 +1,12 @@
+# Netlify — LesExpats frontend (Next.js 14 App Router), Free plan (commercial use allowed).
+# Netlify's Next.js runtime is detected automatically.
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "20"
+  NEXT_TELEMETRY_DISABLED = "1"
+  # NEXT_PUBLIC_API_URL must be set in the Netlify UI (Site configuration →
+  # Environment variables), e.g. https://omega-api.onrender.com (no trailing /api).

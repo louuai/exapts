@@ -15,7 +15,7 @@ import { logger } from '../lib/logger.js';
 import { env } from '../lib/env.js';
 
 const REDIS_URL = env.REDIS_URL;
-const REDIS_DISABLED = env.REDIS_DISABLED === true || env.REDIS_DISABLED === 'true';
+const REDIS_DISABLED = env.REDIS_DISABLED === true;
 // Workers cannot run without Redis. When disabled, createEmailWorker() returns
 // a no-op stub so the worker process boots without errors.
 const connection = REDIS_DISABLED ? null : new IORedis(REDIS_URL, {
