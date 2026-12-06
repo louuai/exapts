@@ -1,8 +1,10 @@
 import { Queue, QueueEvents } from 'bullmq';
 import IORedis from 'ioredis';
+import { parseBool } from './env.js';
+import { NOTIFICATION_JOBS, processNotificationJob } from '../workers/notification-jobs.js';
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://redis:6379';
-const REDIS_DISABLED = process.env.REDIS_DISABLED === 'true' || process.env.REDIS_DISABLED === true;
+const REDIS_DISABLED = parseBool(process.env.REDIS_DISABLED);
 
 // When Redis is disabled (or unreachable), the queue system is a no-op:
 // enqueue() returns a fake job id, no worker runs. The HTTP API and auth
@@ -11,13 +13,29 @@ let queues;
 let queueEvents;
 
 if (REDIS_DISABLED) {
-  console.warn('[queue] Redis disabled — queues are no-ops (no async jobs will be processed)');
+  console.warn('[queue] Redis disabled — notification jobs run inline, email jobs are skipped (no mail transport)');
   const noop = {
     add: async () => ({ id: 'noop' }),
     close: async () => {},
     on: () => {},
   };
-  queues = { notifications: noop, email: noop };
+  // Zero-cost mode: in-app notification jobs only write DB rows, so they are
+  // cheap enough to run inline (best-effort, never throws to the caller).
+  const inlineNotifications = {
+    add: async (name, data) => {
+      if (!NOTIFICATION_JOBS.has(name)) return { id: 'noop' };
+      try {
+        const result = await processNotificationJob(name, data);
+        return { id: `inline:${name}`, result };
+      } catch (err) {
+        console.error('[queue] inline notification job failed', name, err?.message);
+        return { id: `inline-failed:${name}` };
+      }
+    },
+    close: async () => {},
+    on: () => {},
+  };
+  queues = { notifications: inlineNotifications, email: noop };
   queueEvents = { notifications: noop, email: noop };
 } else {
   const connection = new IORedis(REDIS_URL, {

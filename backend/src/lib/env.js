@@ -33,6 +33,20 @@ function entropyBits(s) {
   return h * len;
 }
 
+// Strict boolean parsing for env flags. z.coerce.boolean() would turn the
+// string "false" into true (any non-empty string is truthy), which silently
+// enabled REDIS_DISABLED / TRUST_PROXY / FORCE_HTTPS when set to "false".
+export function parseBool(value, fallback = false) {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (typeof value === 'boolean') return value;
+  const v = String(value).trim().toLowerCase();
+  if (['true', '1', 'yes', 'on'].includes(v)) return true;
+  if (['false', '0', 'no', 'off'].includes(v)) return false;
+  return fallback;
+}
+const envBool = (fallback = false) =>
+  z.preprocess((v) => parseBool(v, fallback), z.boolean());
+
 function secretSchema(name) {
   return z.string()
     .min(32, `${name} must be at least 32 chars (use 64+ in production)`)
@@ -55,15 +69,23 @@ const schema = z.object({
 
   // Data layer
   DATABASE_URL:   z.string().url(),
+  // Direct (non-pooled) connection used by the Prisma CLI for migrations.
+  DIRECT_URL:     z.string().url().optional(),
   REDIS_URL:      z.string().url().default('redis://redis:6379'),
-  REDIS_DISABLED: z.coerce.boolean().default(false),
+  REDIS_DISABLED: envBool(false),
 
   // CORS — comma-separated list of allowed origins
   CORS_ORIGIN:    z.string().default('http://localhost:3000'),
+  // Optional regex (anchored automatically) for preview deploy origins, e.g.
+  //   ^https://deploy-preview-\\d+--lesexpats\\.netlify\\.app$
+  // Previously ANY *.vercel.app origin was trusted.
+  CORS_ORIGIN_REGEX: z.string().optional(),
+  // Legacy lead chat lookups by email only (no token). Off by default.
+  LEAD_CHAT_ALLOW_EMAIL_ONLY: envBool(false),
 
   // Behind a TLS-terminating proxy (Cloudflare, Render, nginx…)
-  TRUST_PROXY:    z.coerce.boolean().default(false),
-  FORCE_HTTPS:    z.coerce.boolean().default(false),
+  TRUST_PROXY:    envBool(false),
+  FORCE_HTTPS:    envBool(false),
 
   // Hashing cost — bumped to 12 for production. 12 ≈ ~250ms per hash on common
   // hardware which is the sweet spot between brute-force resistance and UX.
@@ -98,6 +120,10 @@ export function loadEnv() {
     process.exit(1);
   }
   _env = parsed.data;
+
+  // Prisma reads DIRECT_URL from process.env (schema.prisma directUrl). When it
+  // is not provided (local dev, single URL), fall back to DATABASE_URL.
+  if (!process.env.DIRECT_URL) process.env.DIRECT_URL = _env.DATABASE_URL;
 
   // -------------------------------------------------------------------------
   // Additional runtime checks that zod can't easily express

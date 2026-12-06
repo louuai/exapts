@@ -75,7 +75,7 @@ export default function ServiceQuoteModal({ open, onClose, service }) {
           <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
             {createdLead?.id && (
               <Link
-                href={`/lead-chat/${createdLead.id}?email=${encodeURIComponent(form.email)}`}
+                href={`/lead-chat/${createdLead.id}?token=${encodeURIComponent(createdLead.chatToken || '')}`}
                 className="inline-flex h-11 items-center justify-center rounded-full bg-ink-950 px-6 text-sm font-bold text-white transition hover:bg-ink-800"
               >
                 Ouvrir le chat

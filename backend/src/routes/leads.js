@@ -1,6 +1,8 @@
 import { Router } from 'express';
+import crypto from 'crypto';
 import { prisma } from '../lib/prisma.js';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { env } from '../lib/env.js';
+import { requireAuth, requireAdmin, optionalAuth } from '../middleware/auth.js';
 import { enqueue } from '../lib/queue.js';
 import { notify } from '../lib/notifications.js';
 import { leadLimiter } from '../middleware/rateLimit.js';
@@ -30,6 +32,32 @@ function stringifyLeadNotes(payload) {
   const chat = Array.isArray(payload.chat) ? payload.chat : [];
   if (!adminNotes && chat.length === 0) return null;
   return JSON.stringify({ adminNotes, chat });
+}
+
+/* Capability token for the public lead chat. 24 random bytes, URL-safe. */
+function newChatToken() {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+function tokensMatch(expected, provided) {
+  if (!expected || !provided) return false;
+  const a = Buffer.from(String(expected));
+  const b = Buffer.from(String(provided));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Who may read/write a lead's public chat:
+ *  - anyone holding the lead's secret chatToken (link given to the lead creator
+ *    and shared by the partner), or
+ *  - legacy email-only access ONLY when LEAD_CHAT_ALLOW_EMAIL_ONLY=true.
+ * Email alone is not a secret (it appears in links, partner views, etc.).
+ */
+function canAccessLeadChat(lead, { token, email }) {
+  if (!lead) return false;
+  if (tokensMatch(lead.chatToken, token)) return true;
+  if (env.LEAD_CHAT_ALLOW_EMAIL_ONLY && email && lead.email.toLowerCase() === String(email).trim().toLowerCase()) return true;
+  return false;
 }
 
 function publicLead(lead) {
@@ -94,13 +122,17 @@ async function buildLeadData(body) {
 }
 
 /* ---------- POST /api/leads (public capture) ---------- */
-router.post('/', leadLimiter, validate(schemas.createLead), async (req, res, next) => {
+router.post('/', leadLimiter, optionalAuth, validate(schemas.createLead), async (req, res, next) => {
   try {
     const { data, error } = await buildLeadData(req.body);
     if (error) return res.status(400).json({ error });
 
     const lead = await prisma.lead.create({
-      data,
+      data: {
+        ...data,
+        userId: req.user?.sub || null,   // owner when created while logged in
+        chatToken: newChatToken(),
+      },
       include: {
         property: { select: { id: true, title: true, reference: true } },
         service:  { select: { id: true, name: true, category: true } },
@@ -131,10 +163,11 @@ router.post('/', leadLimiter, validate(schemas.createLead), async (req, res, nex
 
 router.get('/my-chats', requireAuth, async (req, res, next) => {
   try {
-    const user = await prisma.user.findUnique({ where: { id: req.user.sub }, select: { email: true } });
-    if (!user) return res.status(404).json({ error: 'User not found' });
+    // Only leads created by THIS account (userId set at creation while logged in).
+    // Matching on the (unverified) account email allowed anyone to sign up with
+    // someone else's email and read their partner conversations.
     const leads = await prisma.lead.findMany({
-      where: { email: user.email.toLowerCase(), type: 'service' },
+      where: { userId: req.user.sub, type: 'service' },
       orderBy: { createdAt: 'desc' },
       include: { service: { select: { id: true, name: true, category: true, image: true } }, leadScore: true },
       take: 20,
@@ -146,7 +179,10 @@ router.get('/my-chats', requireAuth, async (req, res, next) => {
         // We use a per-lead JSON marker "clientLastReadAt" if present.
         const lastRead = notes.clientLastReadAt ? new Date(notes.clientLastReadAt) : null;
         const unread = notes.chat.filter((m) => m.sender === 'partner' && (!lastRead || new Date(m.createdAt) > lastRead)).length;
-        return { ...publicLead(lead), leadScore: lead.leadScore, messages: notes.chat, lastMessage: notes.chat.at(-1) || null, unread };
+        return {
+          ...publicLead(lead), chatToken: lead.chatToken, leadScore: lead.leadScore,
+          messages: notes.chat, lastMessage: notes.chat.at(-1) || null, unread,
+        };
       }),
     });
   } catch (e) { next(e); }
@@ -156,8 +192,9 @@ router.get('/my-chats', requireAuth, async (req, res, next) => {
 router.get('/:id/chat', async (req, res, next) => {
   try {
     if (req.baseUrl.includes('/admin/')) return res.status(404).json({ error: 'Not Found' });
+    const token = String(req.query?.token || '');
     const email = String(req.query?.email || '').trim().toLowerCase();
-    if (!email) return res.status(400).json({ error: 'Email required' });
+    if (!token && !email) return res.status(400).json({ error: 'Chat token required' });
     const lead = await prisma.lead.findUnique({
       where: { id: req.params.id },
       include: {
@@ -165,7 +202,7 @@ router.get('/:id/chat', async (req, res, next) => {
         service:  { select: { id: true, name: true, category: true } },
       },
     });
-    if (!lead || lead.email.toLowerCase() !== email) {
+    if (!canAccessLeadChat(lead, { token, email })) {
       return res.status(404).json({ error: 'Lead not found' });
     }
     const notes = parseLeadNotes(lead.notes);
@@ -176,9 +213,10 @@ router.get('/:id/chat', async (req, res, next) => {
 router.post('/:id/chat', leadLimiter, async (req, res, next) => {
   try {
     if (req.baseUrl.includes('/admin/')) return res.status(404).json({ error: 'Not Found' });
+    const token = String(req.body?.token || '');
     const email = String(req.body?.email || '').trim().toLowerCase();
     const body = String(req.body?.body || '').trim();
-    if (!email) return res.status(400).json({ error: 'Email required' });
+    if (!token && !email) return res.status(400).json({ error: 'Chat token required' });
     if (!body) return res.status(400).json({ error: 'Empty message' });
     if (body.length > 2000) return res.status(400).json({ error: 'Message too long' });
     const lead = await prisma.lead.findUnique({
@@ -188,7 +226,7 @@ router.post('/:id/chat', leadLimiter, async (req, res, next) => {
         service:  { select: { id: true, name: true, category: true } },
       },
     });
-    if (!lead || lead.email.toLowerCase() !== email) {
+    if (!canAccessLeadChat(lead, { token, email })) {
       return res.status(404).json({ error: 'Lead not found' });
     }
     const notes = parseLeadNotes(lead.notes);
@@ -249,7 +287,14 @@ async function patchHandler(req, res, next) {
         return res.status(400).json({ error: 'Invalid status' });
       data.status = req.body.status;
     }
-    if (req.body?.notes !== undefined) data.notes = req.body.notes;
+    if (req.body?.notes !== undefined) {
+      // Notes store { adminNotes, chat } as JSON. Merge so that editing admin
+      // notes never wipes the lead <-> partner conversation.
+      const current = await prisma.lead.findUnique({ where: { id: req.params.id }, select: { notes: true } });
+      if (!current) return res.status(404).json({ error: 'Lead not found' });
+      const parsed = parseLeadNotes(current.notes);
+      data.notes = stringifyLeadNotes({ ...parsed, adminNotes: String(req.body.notes ?? '') });
+    }
     const lead = await prisma.lead.update({
       where: { id: req.params.id },
       data,

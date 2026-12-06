@@ -55,7 +55,7 @@ export default function AdminRegisterPage() {
         Creer le compte admin
       </h1>
       <p className="mt-2 text-sm leading-6 text-ink-600">
-        Cette page appelle <span className="font-semibold text-ink-800">POST /api/admin/register</span>.
+        Cette page appelle <span className="font-semibold text-ink-800">POST /api/auth/admin/register</span>.
         Elle fonctionne seulement tant qu'aucun compte admin n'existe.
       </p>
 

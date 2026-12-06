@@ -18,8 +18,8 @@ function LeadChatInner() {
   const params = useParams();
   const search = useSearchParams();
   const leadId = params?.id;
-  const [email, setEmail] = useState(search.get('email') || '');
-  const [verifiedEmail, setVerifiedEmail] = useState('');
+  // Secret capability token from the share link (/lead-chat/:id?token=...).
+  const token = search.get('token') || '';
   const [lead, setLead] = useState(null);
   const [messages, setMessages] = useState([]);
   const [body, setBody] = useState('');
@@ -27,37 +27,34 @@ function LeadChatInner() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
 
-  async function load(targetEmail = email) {
-    if (!targetEmail.trim()) return;
+  async function load() {
+    if (!token) return;
     setLoading(true);
     setError(null);
     try {
-      const data = await api.leadChat(leadId, targetEmail.trim());
+      const data = await api.leadChat(leadId, token);
       setLead(data.lead);
       setMessages(data.messages || []);
-      setVerifiedEmail(targetEmail.trim());
     } catch (err) {
-      setError(err.message);
+      setError(err.status === 404 ? 'Lien de conversation invalide ou expiré.' : err.message);
       setLead(null);
       setMessages([]);
-      setVerifiedEmail('');
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    const initialEmail = search.get('email');
-    if (initialEmail) load(initialEmail);
-  }, [leadId]);
+    load();
+  }, [leadId, token]);
 
   async function sendMessage(e) {
     e.preventDefault();
-    if (!body.trim() || !verifiedEmail) return;
+    if (!body.trim() || !token) return;
     setSending(true);
     setError(null);
     try {
-      const data = await api.sendLeadChatMessage(leadId, { email: verifiedEmail, body });
+      const data = await api.sendLeadChatMessage(leadId, { token, body });
       setMessages(data.messages || []);
       setBody('');
     } catch (err) {
@@ -82,22 +79,18 @@ function LeadChatInner() {
           </div>
 
           {!lead && (
-            <form onSubmit={(e) => { e.preventDefault(); load(); }} className="mt-6 rounded-2xl bg-ink-50 p-4">
-              <label className="mb-1.5 block text-sm font-semibold text-ink-800">Votre email de demande</label>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <div className="relative flex-1">
-                  <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="h-11 w-full rounded-xl border border-ink-200 bg-white pl-10 pr-3 text-sm outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100"
-                  />
-                </div>
-                <Button type="submit" loading={loading}>Ouvrir</Button>
-              </div>
-            </form>
+            <div className="mt-6 rounded-2xl bg-ink-50 p-4 text-sm text-ink-600">
+              {loading
+                ? 'Chargement de la conversation…'
+                : token
+                  ? null
+                  : (
+                    <span className="inline-flex items-center gap-2">
+                      <Mail className="h-4 w-4 text-ink-400" />
+                      Ouvrez cette conversation depuis le lien reçu après votre demande, ou depuis « Messages » si vous étiez connecté.
+                    </span>
+                  )}
+            </div>
           )}
 
           {lead && (

@@ -147,14 +147,13 @@ dans `mobile/src/lib/api.js` pour atteindre le backend.
 
 ---
 
-## 🔑 Compte de démonstration
+## 🔑 Comptes de démonstration (développement local uniquement)
 
-```
-email    : demo@omega.mu
-password : demo1234
-```
-
-Pré-rempli sur l'écran de login.
+En local, `npm run db:seed` (backend) crée des comptes de démo
+(`demo@omega.mu` / `admin@omega.mu`). **Ils n'existent jamais en production** :
+le seed refuse la production, sauf `ALLOW_PROD_SEED=true`, et dans ce cas il ne crée que du
+contenu (aucun compte connectable). L'admin de production se crée via
+`POST /api/auth/admin/register` (ouvert uniquement tant qu'aucun admin n'existe).
 
 ---
 

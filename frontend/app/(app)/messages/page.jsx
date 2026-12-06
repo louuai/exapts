@@ -239,7 +239,7 @@ function ServiceChatsList({ chats }) {
       {chats.map((chat) => (
         <li key={chat.id}>
           <Link
-            href={`/lead-chat/${chat.id}?email=${encodeURIComponent(chat.email || '')}`}
+            href={`/lead-chat/${chat.id}?token=${encodeURIComponent(chat.chatToken || '')}`}
             className="flex items-center gap-3 px-4 py-3.5 hover:bg-ink-50/60 transition"
           >
             <div className="h-12 w-12 rounded-xl bg-brand-50 grid place-items-center text-brand-700 ring-2 ring-white shadow-soft shrink-0">

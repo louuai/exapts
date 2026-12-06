@@ -5,8 +5,10 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  // Runtime: pooled connection (Neon "-pooler" host). CLI/migrations: direct connection.
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // =========================================================================
@@ -69,6 +71,7 @@ model User {
   leadScore          LeadScore?
   recommendations    MatchRecommendation[]
   viewedProperties   ViewedProperty[]
+  leads              Lead[]
   clickedServices    ClickedService[]
   conversionEvents   ConversionEvent[]
 
@@ -373,8 +376,13 @@ model Lead {
   interest    String     @default("real-estate")  // legacy tag (kept for back-compat / "service:<id>")
   status      LeadStatus @default(new)
   notes       String?    // admin-only
+  // Owner account when the lead was created by a logged-in user (used by /leads/my-chats)
+  userId      String?
+  // Secret capability token for the public lead chat (/lead-chat/:id?token=...)
+  chatToken   String?    @unique
   createdAt   DateTime   @default(now())
 
+  user        User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
   property    Property?  @relation(fields: [propertyId], references: [id], onDelete: SetNull)
   service     Service?   @relation(fields: [serviceId],  references: [id], onDelete: SetNull)
   leadScore   LeadScore?
@@ -384,6 +392,7 @@ model Lead {
   @@index([type])
   @@index([propertyId])
   @@index([serviceId])
+  @@index([userId])
   @@index([createdAt])
 }
 

@@ -1,8 +1,14 @@
 /**
  * Static mock fallback used when the backend isn't running.
  * Keeps the UI fully demoable from `npm run dev` on the frontend alone.
+ *
+ * DISABLED in production builds: showing fake properties/guides/posts when the
+ * API is down would mislead users (and the CEO) into believing they are real.
+ * Opt back in explicitly with NEXT_PUBLIC_ENABLE_MOCKS=true (demos only).
  */
-export const mockGuides = [
+export const MOCKS_ENABLED =
+  process.env.NEXT_PUBLIC_ENABLE_MOCKS === 'true' || process.env.NODE_ENV !== 'production';
+const _mockGuides = [
   {
     id: 'g-visa',
     slug: 'visa-premium-residence',
@@ -115,7 +121,7 @@ export const mockGuides = [
  * Mirrors the new Decordier-inspired catalogue from
  * backend/src/data/store.js (selection of the most visual listings).
  */
-export const mockProperties = [
+const _mockProperties = [
   /* ===== ACHAT ===== */
   {
     id: 'ma7-1882',
@@ -365,7 +371,7 @@ export const mockProperties = [
   },
 ];
 
-export const mockPosts = [
+const _mockPosts = [
   {
     id: 'p-1',
     user: {
@@ -426,3 +432,7 @@ export const mockPosts = [
     createdAt: '2026-05-09T19:50:00Z',
   },
 ];
+
+export const mockGuides = MOCKS_ENABLED ? _mockGuides : [];
+export const mockProperties = MOCKS_ENABLED ? _mockProperties : [];
+export const mockPosts = MOCKS_ENABLED ? _mockPosts : [];

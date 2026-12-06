@@ -15,6 +15,41 @@ if (typeof window !== 'undefined' && !window.__omegaApiLogged) {
   console.info('[omega] API base:', API_URL);
 }
 
+// ---------------------------------------------------------------------------
+// Backend wake-up handling (zero-cost hosting)
+// ---------------------------------------------------------------------------
+const SLOW_REQUEST_MS = 3500;
+const WAKE_RETRY_DELAYS_MS = [3000, 6000, 10000, 15000, 20000]; // ~54 s + request time
+const RETRYABLE_STATUS = new Set([502, 503, 504]);
+
+/** status: 'waking' | 'ok' | 'down' — consumed by components/feature/ApiStatusBanner */
+function emitApiStatus(status) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('omega:api-status', { detail: { status } }));
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchWithWakeRetry(url, init) {
+  const safe = !init.method || init.method === 'GET';
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const res = await fetch(url, init);
+      if (safe && RETRYABLE_STATUS.has(res.status) && attempt < WAKE_RETRY_DELAYS_MS.length) {
+        emitApiStatus('waking');
+        await sleep(WAKE_RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      return res;
+    } catch (err) {
+      // Only retry idempotent requests: a POST may have reached the server.
+      if (!safe || attempt >= WAKE_RETRY_DELAYS_MS.length) throw err;
+      emitApiStatus('waking');
+      await sleep(WAKE_RETRY_DELAYS_MS[attempt]);
+    }
+  }
+}
+
 function getToken() {
   if (typeof window === 'undefined') return null;
   return window.localStorage.getItem('omega.token');
@@ -42,9 +77,13 @@ async function request(path, { method = 'GET', body, auth = false, partnerAuth =
     const token = getPartnerToken();
     if (token) finalHeaders.Authorization = `Bearer ${token}`;
   }
+  // Free hosting (Render Free) sleeps after ~15 min idle and needs ~1 min to
+  // wake up. We surface that to the user (ApiStatusBanner) and retry safe
+  // (GET) requests instead of failing on the first network error.
+  const slowTimer = setTimeout(() => emitApiStatus('waking'), SLOW_REQUEST_MS);
   let res;
   try {
-    res = await fetch(`${API_URL}${path}`, {
+    res = await fetchWithWakeRetry(`${API_URL}${path}`, {
       method,
       headers: finalHeaders,
       body: body ? JSON.stringify(body) : undefined,
@@ -52,17 +91,21 @@ async function request(path, { method = 'GET', body, auth = false, partnerAuth =
       credentials: 'omit',
     });
   } catch (networkErr) {
+    clearTimeout(slowTimer);
+    emitApiStatus('down');
     // This is the case that shows up as "Failed to fetch" — usually CORS,
     // wrong NEXT_PUBLIC_API_URL, or the backend being offline.
     const hint =
       API_URL.includes('localhost') && typeof window !== 'undefined' && window.location.host && !window.location.host.includes('localhost')
-        ? ` (NEXT_PUBLIC_API_URL is set to ${API_URL} but you are on ${window.location.origin} — set NEXT_PUBLIC_API_URL in Vercel to your Render backend URL)`
+        ? ` (NEXT_PUBLIC_API_URL is set to ${API_URL} but you are on ${window.location.origin} — set NEXT_PUBLIC_API_URL to the backend URL)`
         : '';
-    const err = new Error(`Network error contacting API at ${API_URL}${path}${hint}`);
+    const err = new Error(`Le serveur est momentanément injoignable. Réessayez dans un instant. (${API_URL}${path}${hint})`);
     err.cause = networkErr;
     err.network = true;
     throw err;
   }
+  clearTimeout(slowTimer);
+  emitApiStatus('ok');
   let data = null;
   try { data = await res.json(); } catch { /* empty */ }
   if (!res.ok) {
@@ -86,7 +129,7 @@ export const api = {
   me:     () => request('/api/auth/me', { auth: true }),
   startAdminSession: (password) =>
     request('/api/auth/admin-session', { method: 'POST', body: { password }, auth: true }),
-  adminRegister: (payload) => request('/api/admin/register', { method: 'POST', body: payload }),
+  adminRegister: (payload) => request('/api/auth/admin/register', { method: 'POST', body: payload }),
   updateProfile: (payload) => request('/api/auth/me', { method: 'PATCH', body: payload, auth: true }),
   changePassword: (payload) =>
     request('/api/auth/change-password', { method: 'POST', body: payload, auth: true }),
@@ -149,9 +192,10 @@ export const api = {
   markAllNotificationsRead: () => request('/api/notifications/read-all', { method: 'POST', auth: true }),
 
   // Leads — public capture + admin management (unified Lead model)
-  createLead: (payload) => request('/api/leads', { method: 'POST', body: payload }),
+  // auth: true attaches the JWT when logged in, so the lead is linked to the account (/my-chats)
+  createLead: (payload) => request('/api/leads', { method: 'POST', body: payload, auth: true }),
   myLeadChats: () => request('/api/leads/my-chats', { auth: true }),
-  leadChat: (id, email) => request(`/api/leads/${id}/chat${qs({ email })}`),
+  leadChat: (id, token) => request(`/api/leads/${id}/chat${qs({ token })}`),
   sendLeadChatMessage: (id, payload) => request(`/api/leads/${id}/chat`, { method: 'POST', body: payload }),
   // params: { type: 'property'|'service'|'general', status, q, from, to }
   leads:       (params = {}) => request(`/api/admin/leads${qs(params)}`, { auth: true }),

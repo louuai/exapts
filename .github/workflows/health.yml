@@ -1,0 +1,23 @@
+name: Health check (daily)
+
+# Once a day: wakes the free backend (~1 min) and checks the DB once.
+# Deliberately NOT frequent: frequent pings would keep Render Free and
+# Neon Free awake (against the spirit of free tiers, and burns Neon CU-hours).
+# Repository variable required: API_BASE_URL (e.g. https://omega-api.onrender.com)
+on:
+  schedule:
+    - cron: "17 5 * * *"   # 05:17 UTC (09:17 Mauritius)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    if: ${{ vars.API_BASE_URL != '' }}
+    steps:
+      - name: Liveness (allows ~2 min for the free instance to wake)
+        run: curl -fsS --retry 6 --retry-delay 20 --retry-all-errors --max-time 120 "${{ vars.API_BASE_URL }}/api/live"
+      - name: Database readiness
+        run: curl -fsS --max-time 60 "${{ vars.API_BASE_URL }}/api/health"

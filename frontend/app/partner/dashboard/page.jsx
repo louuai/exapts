@@ -796,7 +796,7 @@ function LeadDetailModal({ lead, onClose, onLeadUpdated, onStatusChange }) {
 
   const clientLink = typeof window === 'undefined'
     ? ''
-    : `${window.location.origin}/lead-chat/${lead.id}?email=${encodeURIComponent(lead.email)}`;
+    : `${window.location.origin}/lead-chat/${lead.id}?token=${encodeURIComponent(lead.chatToken || '')}`;
 
   async function sendMessage(e) {
     e.preventDefault();

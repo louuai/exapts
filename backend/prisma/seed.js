@@ -1,19 +1,37 @@
 /**
  * OMEGA — Seed script.
  * Ports the v1 in-memory dataset into Postgres so the demo opens with
- * realistic content. Idempotent: safe to re-run.
+ * realistic content.
+ *
+ * SAFETY RULES (production readiness):
+ *  - Never runs automatically (not in Dockerfile, boot or start scripts).
+ *  - Refuses to run with NODE_ENV=production unless ALLOW_PROD_SEED=true.
+ *  - CREATE-ONLY: every write is an upsert with `update: {}` — re-running the
+ *    seed never overwrites existing rows (passwords, roles, admin edits).
+ *  - In production it seeds CONTENT ONLY: no admin account, no demo login,
+ *    no sample leads. Demo post authors get an unusable random password.
+ *    Create the real admin with POST /api/admin/register after the first seed.
  */
+import crypto from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+
+const IS_PROD = process.env.NODE_ENV === 'production';
+if (IS_PROD && process.env.ALLOW_PROD_SEED !== 'true') {
+  console.error('  ✖ Refusing to seed with NODE_ENV=production. Set ALLOW_PROD_SEED=true to seed content only.');
+  process.exit(1);
+}
 
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('  Seeding OMEGA Postgres…');
+  console.log(`  Seeding OMEGA Postgres (${IS_PROD ? 'production: content only' : 'development: content + demo accounts'})…`);
 
   /* ---------------------------------------------------------------- USERS */
-  const passDemo  = bcrypt.hashSync('demo1234', 8);
-  const passAdmin = bcrypt.hashSync('admin1234', 8);
+  // Dev: well-known demo passwords. Prod: random secrets nobody knows (login impossible).
+  const unusable = () => bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), 10);
+  const passDemo  = IS_PROD ? unusable() : bcrypt.hashSync('demo1234', 10);
+  const passAdmin = IS_PROD ? unusable() : bcrypt.hashSync('admin1234', 10);
 
   const userSeeds = [
     {
@@ -42,10 +60,12 @@ async function main() {
     { id: 'u-amelie', email: 'amelie@omega.mu',  name: 'Amélie Roche',  passwordHash: passDemo,
       avatar: 'https://images.unsplash.com/photo-1487412720507-e7ab37603c6f?w=128&q=80', location: 'Pereybère' },
   ];
-  for (const u of userSeeds) {
-    await prisma.user.upsert({ where: { id: u.id }, update: u, create: u });
+  // Production: no admin and no demo login account.
+  const usersToSeed = IS_PROD ? userSeeds.filter((u) => !['u-admin', 'u-demo'].includes(u.id)) : userSeeds;
+  for (const u of usersToSeed) {
+    await prisma.user.upsert({ where: { id: u.id }, update: {}, create: u });
   }
-  console.log(`    users: ${userSeeds.length}`);
+  console.log(`    users: ${usersToSeed.length}`);
 
   /* ----------------------------------------------------------- PROPERTIES */
   const agentElodie = { name: 'Élodie Maréchal', agency: 'OMEGA Premium Real Estate', phone: '+230 5 720 14 22', avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=256&q=80' };
@@ -75,7 +95,7 @@ async function main() {
   ];
 
   for (const p of properties) {
-    await prisma.property.upsert({ where: { id: p.id }, update: p, create: p });
+    await prisma.property.upsert({ where: { id: p.id }, update: {}, create: p });
   }
   console.log(`    properties: ${properties.length}`);
 
@@ -91,7 +111,7 @@ async function main() {
     { id: 's-medecin-1',    name: 'Wellkin Hospital · Médecins anglophones',category: 'Santé',              description: 'Cliniques privées avec médecins francophones et anglophones. Convention assurances.',  contact: { phone: '+230 605 1000', email: 'info@wellkin.mu', website: 'https://wellkin.mu' }, location: 'Moka', rating: 4.7, reviews: 178, subscription: 'standard', image: 'https://images.unsplash.com/photo-1538108149393-fbbd81895907?w=800&q=80' },
   ];
   for (const s of services) {
-    await prisma.service.upsert({ where: { id: s.id }, update: s, create: s });
+    await prisma.service.upsert({ where: { id: s.id }, update: {}, create: s });
   }
   console.log(`    services: ${services.length}`);
 
@@ -364,7 +384,7 @@ async function main() {
     },
   ];
   for (const g of guides) {
-    await prisma.guide.upsert({ where: { id: g.id }, update: g, create: g });
+    await prisma.guide.upsert({ where: { id: g.id }, update: {}, create: g });
   }
   console.log(`    guides: ${guides.length}`);
 
@@ -377,7 +397,7 @@ async function main() {
     { id: 'p-seed-5', authorId: 'u-amelie', content: "Petite alerte : attention aux annonces immobilières trop alléchantes sur Facebook. J'ai failli verser un acompte à un faux propriétaire. Toujours passer par notaire et vérifier le titre foncier !", image: null, tag: 'Immobilier', createdAt: new Date('2026-05-07T14:30:00Z') },
   ];
   for (const p of postSeeds) {
-    await prisma.post.upsert({ where: { id: p.id }, update: p, create: p });
+    await prisma.post.upsert({ where: { id: p.id }, update: {}, create: p });
   }
   console.log(`    posts: ${postSeeds.length}`);
 
@@ -398,8 +418,12 @@ async function main() {
       source: 'service-directory', interest: 'service:s-notaire-1', status: 'new',
       createdAt: new Date('2026-05-12T11:08:00Z') },
   ];
-  for (const l of leadSeeds) await prisma.lead.upsert({ where: { id: l.id }, update: l, create: l });
-  console.log(`    leads: ${leadSeeds.length}`);
+  if (IS_PROD) {
+    console.log('    leads: skipped in production');
+  } else {
+    for (const l of leadSeeds) await prisma.lead.upsert({ where: { id: l.id }, update: {}, create: l });
+    console.log(`    leads: ${leadSeeds.length}`);
+  }
 
   console.log('  ✔ seed complete.');
 }
