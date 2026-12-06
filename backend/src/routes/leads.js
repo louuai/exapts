@@ -188,11 +188,19 @@ router.get('/my-chats', requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-/* ---------- Public lead chat, protected by matching lead email ---------- */
+/* ---------- Public lead chat, protected by the secret chat token ----------
+ * The token travels in the X-Chat-Token header (GET) or the JSON body (POST),
+ * never in the URL: URLs end up in access logs (morgan, Render/Netlify proxies),
+ * browser history and Referer headers. A token in the query string is ignored. */
+function chatTokenFrom(req) {
+  return String(req.get('x-chat-token') || req.body?.token || '').trim();
+}
+
 router.get('/:id/chat', async (req, res, next) => {
   try {
     if (req.baseUrl.includes('/admin/')) return res.status(404).json({ error: 'Not Found' });
-    const token = String(req.query?.token || '');
+    res.set('Cache-Control', 'no-store');
+    const token = chatTokenFrom(req);
     const email = String(req.query?.email || '').trim().toLowerCase();
     if (!token && !email) return res.status(400).json({ error: 'Chat token required' });
     const lead = await prisma.lead.findUnique({
@@ -213,7 +221,8 @@ router.get('/:id/chat', async (req, res, next) => {
 router.post('/:id/chat', leadLimiter, async (req, res, next) => {
   try {
     if (req.baseUrl.includes('/admin/')) return res.status(404).json({ error: 'Not Found' });
-    const token = String(req.body?.token || '');
+    res.set('Cache-Control', 'no-store');
+    const token = chatTokenFrom(req);
     const email = String(req.body?.email || '').trim().toLowerCase();
     const body = String(req.body?.body || '').trim();
     if (!token && !email) return res.status(400).json({ error: 'Chat token required' });

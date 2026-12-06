@@ -12,6 +12,7 @@
  *    no sample leads. Demo post authors get an unusable random password.
  *    Create the real admin with POST /api/admin/register after the first seed.
  */
+import 'dotenv/config'; // local: read backend/.env (never overrides real env vars)
 import crypto from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';

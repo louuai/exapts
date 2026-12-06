@@ -10,6 +10,7 @@ import { initSocket } from './lib/socket.js';
 import { env } from './lib/env.js';
 import { errorHandler, forceHttps, helmetConfig } from './middleware/security.js';
 import { isAllowedOrigin } from './lib/cors.js';
+import { redactUrl } from './lib/redact.js';
 
 import authRoutes          from './routes/auth.js';
 import guidesRoutes        from './routes/guides.js';
@@ -54,7 +55,7 @@ app.use((req, res, next) => {
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', req.headers['access-control-request-headers'] || 'Content-Type, Authorization, X-Admin-Session');
+    res.setHeader('Access-Control-Allow-Headers', req.headers['access-control-request-headers'] || 'Content-Type, Authorization, X-Admin-Session, X-Chat-Token');
     res.setHeader('Access-Control-Max-Age', '86400');
   }
   if (req.method === 'OPTIONS') return res.status(204).end();
@@ -80,12 +81,15 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Session'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Session', 'X-Chat-Token'],
   exposedHeaders: ['Content-Length', 'X-Request-Id'],
   maxAge: 86400,
 }));
 
 app.use(express.json({ limit: '8mb' })); // allow data-URL image uploads
+// Access log: same format as before, but secrets that could still appear in a
+// URL (legacy ?token= links, emails…) are masked before being written.
+morgan.token('url', (req) => redactUrl(req.originalUrl || req.url));
 app.use(morgan('dev'));
 
 const limiter = rateLimit({

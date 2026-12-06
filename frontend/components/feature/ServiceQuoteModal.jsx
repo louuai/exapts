@@ -6,6 +6,7 @@ import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { leadChatPath } from '@/lib/lead-chat-link';
 
 /**
  * Lead capture targeted at a specific service provider.
@@ -75,7 +76,7 @@ export default function ServiceQuoteModal({ open, onClose, service }) {
           <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
             {createdLead?.id && (
               <Link
-                href={`/lead-chat/${createdLead.id}?token=${encodeURIComponent(createdLead.chatToken || '')}`}
+                href={leadChatPath(createdLead.id, createdLead.chatToken)}
                 className="inline-flex h-11 items-center justify-center rounded-full bg-ink-950 px-6 text-sm font-bold text-white transition hover:bg-ink-800"
               >
                 Ouvrir le chat

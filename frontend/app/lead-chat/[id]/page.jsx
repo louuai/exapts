@@ -1,10 +1,11 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { Mail, MessageSquare, Send } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import Button from '@/components/ui/Button';
+import { takeLeadChatToken } from '@/lib/lead-chat-link';
 
 export default function LeadChatPage() {
   return (
@@ -16,10 +17,12 @@ export default function LeadChatPage() {
 
 function LeadChatInner() {
   const params = useParams();
-  const search = useSearchParams();
   const leadId = params?.id;
-  // Secret capability token from the share link (/lead-chat/:id?token=...).
-  const token = search.get('token') || '';
+  // Secret capability token from the share link (/lead-chat/:id#token=...).
+  // Read on the client only (the fragment never reaches the server), then
+  // removed from the address bar and kept in sessionStorage for this tab.
+  const [token, setToken] = useState('');
+  const [tokenChecked, setTokenChecked] = useState(false);
   const [lead, setLead] = useState(null);
   const [messages, setMessages] = useState([]);
   const [body, setBody] = useState('');
@@ -43,6 +46,11 @@ function LeadChatInner() {
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+    setToken(takeLeadChatToken(leadId));
+    setTokenChecked(true);
+  }, [leadId]);
 
   useEffect(() => {
     load();
@@ -80,7 +88,7 @@ function LeadChatInner() {
 
           {!lead && (
             <div className="mt-6 rounded-2xl bg-ink-50 p-4 text-sm text-ink-600">
-              {loading
+              {loading || !tokenChecked
                 ? 'Chargement de la conversation…'
                 : token
                   ? null

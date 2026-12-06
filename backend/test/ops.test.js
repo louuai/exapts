@@ -5,6 +5,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { startApi, client, runNode, requireTestDb, sql, TEST_DATABASE_URL, apiEnv } from './helpers.js';
 
 test('parseBool: "false" really means false (z.coerce.boolean bug)', async () => {
@@ -90,4 +94,76 @@ test('test database matches the committed migrations (no drift)', async (t) => {
     '--to-schema-datamodel', 'prisma/schema.prisma',
     '--exit-code']);
   assert.equal(r.status, 0, `schema drift detected:\n${r.stdout}\n${r.stderr}`);
+});
+
+/* ------------------------------------------------ README local setup path */
+
+test('redactUrl masks secrets that could appear in a logged URL', async () => {
+  const { redactUrl } = await import('../src/lib/redact.js');
+  assert.equal(redactUrl('/api/leads/abc/chat?token=SeCrEt123&x=1'), '/api/leads/abc/chat?token=[redacted]&x=1');
+  assert.equal(redactUrl('/api/leads/abc/chat?email=a%40b.c'), '/api/leads/abc/chat?email=[redacted]');
+  assert.equal(redactUrl('/api/guides?q=visa'), '/api/guides?q=visa');
+  assert.equal(redactUrl('/api/live'), '/api/live');
+});
+
+/** Copy the backend's .env.example + init script into a temp dir and run them there. */
+function scratchBackend() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omega-env-'));
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  fs.copyFileSync(new URL('../.env.example', import.meta.url), path.join(dir, '.env.example'));
+  fs.copyFileSync(new URL('../scripts/init-env.js', import.meta.url), path.join(dir, 'scripts', 'init-env.js'));
+  return dir;
+}
+
+/** Validate an env file exactly like the server does at boot (src/lib/env.js). */
+function bootEnv(envFile) {
+  const envJs = new URL('../src/lib/env.js', import.meta.url).href;
+  return spawnSync(process.execPath, ['--env-file', envFile, '--input-type=module', '-e', `await import(${JSON.stringify(envJs)}); console.log('ENV_OK');`], {
+    env: { PATH: process.env.PATH, HOME: process.env.HOME },
+    encoding: 'utf8',
+  });
+}
+
+test('README path: a plain copy of .env.example fails fast and points to env:init', () => {
+  const dir = scratchBackend();
+  fs.copyFileSync(path.join(dir, '.env.example'), path.join(dir, '.env'));
+  const r = bootEnv(path.join(dir, '.env'));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /JWT_SECRET is missing/);
+  assert.match(r.stderr, /npm run env:init/);
+});
+
+test('README path: npm run env:init produces a .env the API accepts', () => {
+  const dir = scratchBackend();
+  const init = spawnSync(process.execPath, [path.join(dir, 'scripts', 'init-env.js')], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  assert.equal(init.status, 0, init.stderr);
+  const content = fs.readFileSync(path.join(dir, '.env'), 'utf8');
+  const secrets = ['JWT_SECRET', 'ADMIN_SESSION_SECRET', 'PARTNER_JWT_SECRET'].map((k) => content.match(new RegExp(`^${k}=([0-9a-f]{64})$`, 'm'))?.[1]);
+  assert.ok(secrets.every(Boolean), 'three 64-hex secrets generated');
+  assert.equal(new Set(secrets).size, 3, 'all different');
+  assert.ok(!init.stdout.includes(secrets[0]), 'secrets are not printed');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(dir, '.env')).mode & 0o777, 0o600);
+
+  const r = bootEnv(path.join(dir, '.env'));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ENV_OK/);
+
+  const again = spawnSync(process.execPath, [path.join(dir, 'scripts', 'init-env.js')], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  assert.equal(again.status, 1, 'never overwrites an existing .env without --force');
+  assert.equal(fs.readFileSync(path.join(dir, '.env'), 'utf8'), content);
+});
+
+test('placeholder secrets ("change-me…") are rejected for all three keys', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omega-env-'));
+  const f = path.join(dir, '.env');
+  fs.writeFileSync(f, [
+    'DATABASE_URL=postgresql://omega:omega@localhost:5432/omega',
+    `JWT_SECRET=${'a1b2c3d4'.repeat(8)}`,
+    'PARTNER_JWT_SECRET=change-me-to-a-partner-long-random-string',
+    'ADMIN_SESSION_SECRET=change-me-to-a-second-long-random-string',
+  ].join('\n'));
+  const r = bootEnv(f);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /PARTNER_JWT_SECRET is a placeholder/);
+  assert.match(r.stderr, /ADMIN_SESSION_SECRET is a placeholder/);
 });

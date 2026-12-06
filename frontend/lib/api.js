@@ -195,7 +195,8 @@ export const api = {
   // auth: true attaches the JWT when logged in, so the lead is linked to the account (/my-chats)
   createLead: (payload) => request('/api/leads', { method: 'POST', body: payload, auth: true }),
   myLeadChats: () => request('/api/leads/my-chats', { auth: true }),
-  leadChat: (id, token) => request(`/api/leads/${id}/chat${qs({ token })}`),
+  // The chat token goes in a header, never in the URL (logs, history, Referer).
+  leadChat: (id, token) => request(`/api/leads/${id}/chat`, { headers: { 'X-Chat-Token': token } }),
   sendLeadChatMessage: (id, payload) => request(`/api/leads/${id}/chat`, { method: 'POST', body: payload }),
   // params: { type: 'property'|'service'|'general', status, q, from, to }
   leads:       (params = {}) => request(`/api/admin/leads${qs(params)}`, { auth: true }),

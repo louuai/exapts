@@ -11,6 +11,8 @@
 import { z } from 'zod';
 import crypto from 'crypto';
 
+// Any value starting with "change-me" is a documentation placeholder.
+const PLACEHOLDER_PREFIX = 'change-me';
 const WEAK_DEFAULTS = new Set([
   'change-me-to-a-long-random-string',
   'omega-dev-secret-change-me',
@@ -47,12 +49,19 @@ export function parseBool(value, fallback = false) {
 const envBool = (fallback = false) =>
   z.preprocess((v) => parseBool(v, fallback), z.boolean());
 
-function secretSchema(name) {
-  return z.string()
-    .min(32, `${name} must be at least 32 chars (use 64+ in production)`)
-    .refine((v) => !WEAK_DEFAULTS.has(v), {
-      message: `${name} is a known weak default — regenerate with: openssl rand -hex 32`,
+const SECRET_HINT = 'local: run `npm run env:init` (backend/); hosting: openssl rand -hex 32';
+
+function secretSchema(name, { optional = false } = {}) {
+  const inner = z.string({ required_error: `${name} is missing — ${SECRET_HINT}` })
+    .min(32, `${name} must be at least 32 chars (use 64+ in production) — ${SECRET_HINT}`)
+    .refine((v) => !WEAK_DEFAULTS.has(v) && !v.toLowerCase().startsWith(PLACEHOLDER_PREFIX), {
+      message: `${name} is a placeholder / known weak default — ${SECRET_HINT}`,
     });
+  // An empty value ("JWT_SECRET=" in .env) counts as missing, not as a string.
+  return z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    optional ? inner.optional() : inner,
+  );
 }
 
 const schema = z.object({
@@ -62,9 +71,9 @@ const schema = z.object({
   // Auth secrets — required
   JWT_SECRET:           secretSchema('JWT_SECRET'),
   JWT_EXPIRES_IN:       z.string().default('7d'),
-  PARTNER_JWT_SECRET:   secretSchema('PARTNER_JWT_SECRET').optional(),
+  PARTNER_JWT_SECRET:   secretSchema('PARTNER_JWT_SECRET', { optional: true }),
   PARTNER_JWT_EXPIRES_IN: z.string().default('7d'),
-  ADMIN_SESSION_SECRET: secretSchema('ADMIN_SESSION_SECRET').optional(),
+  ADMIN_SESSION_SECRET: secretSchema('ADMIN_SESSION_SECRET', { optional: true }),
   ADMIN_SESSION_EXPIRES_IN: z.string().default('30m'),
 
   // Data layer

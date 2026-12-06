@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
+import { leadChatPath } from '@/lib/lead-chat-link';
 
 const STATUSES = [
   { v: 'new', label: 'Nouveau' },
@@ -796,7 +797,7 @@ function LeadDetailModal({ lead, onClose, onLeadUpdated, onStatusChange }) {
 
   const clientLink = typeof window === 'undefined'
     ? ''
-    : `${window.location.origin}/lead-chat/${lead.id}?token=${encodeURIComponent(lead.chatToken || '')}`;
+    : `${window.location.origin}${leadChatPath(lead.id, lead.chatToken)}`;
 
   async function sendMessage(e) {
     e.preventDefault();

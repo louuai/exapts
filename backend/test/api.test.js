@@ -160,13 +160,18 @@ test('lead chat requires the secret token; email alone is not enough', async (t)
   const emailOnly = await call('GET', `/api/leads/${id}/chat?email=victor%40example.com`);
   assert.equal(emailOnly.status, 404, 'email-only access is disabled by default');
 
-  const wrongToken = await call('GET', `/api/leads/${id}/chat?token=${'x'.repeat(32)}`);
+  const wrongToken = await call('GET', `/api/leads/${id}/chat`, { headers: { 'X-Chat-Token': 'x'.repeat(32) } });
   assert.equal(wrongToken.status, 404);
 
-  const ok = await call('GET', `/api/leads/${id}/chat?token=${encodeURIComponent(chatToken)}`);
+  // A valid token in the query string is ignored: URLs end up in access logs.
+  const inQuery = await call('GET', `/api/leads/${id}/chat?token=${encodeURIComponent(chatToken)}`);
+  assert.equal(inQuery.status, 400, 'token in the URL is not accepted');
+
+  const ok = await call('GET', `/api/leads/${id}/chat`, { headers: { 'X-Chat-Token': chatToken } });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.lead.id, id);
   assert.equal(ok.body.lead.chatToken, undefined, 'public chat response does not echo the token');
+  assert.equal(ok.headers.get('cache-control'), 'no-store', 'chat responses are never cached');
 
   const send = await call('POST', `/api/leads/${id}/chat`, { body: { token: chatToken, body: 'Un message' } });
   assert.equal(send.status, 201);
@@ -215,7 +220,7 @@ test('admin editing lead notes keeps the lead <-> partner conversation', async (
     token: adminToken, adminToken: adminSession, body: { notes: 'internal note' },
   });
   assert.equal(patch.status, 200, JSON.stringify(patch.body));
-  const chat = await call('GET', `/api/leads/${id}/chat?token=${encodeURIComponent(chatToken)}`);
+  const chat = await call('GET', `/api/leads/${id}/chat`, { headers: { 'X-Chat-Token': chatToken } });
   assert.equal(chat.body.messages.length, 1, 'chat history survives an admin notes edit');
   assert.equal(chat.body.messages[0].body, 'message to keep');
 });
